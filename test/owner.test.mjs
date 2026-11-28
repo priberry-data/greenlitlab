@@ -421,3 +421,31 @@ test("scan: verify_jwt = false on a webhook that checks its signature is low, no
   assert.equal(f.find((x) => x.id === "scan:verify-jwt:ai-chat").severity, "high");
   fs.rmSync(dir, { recursive: true });
 });
+
+test("scan: keys baked into the built app (dist/) are found, values never shown; a symlinked dist is not followed", () => {
+  // Built at run time so no key-shaped string sits in this repo.
+  const ai = "sk-proj-" + "FAKEtestKEY0".repeat(3);
+  const jwt = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const sr = `eyJhbGciOiJIUzI1NiJ9.${jwt({ role: "service_role", iss: "supabase" })}.${"s1gnature".repeat(3)}`;
+  const anon = `eyJhbGciOiJIUzI1NiJ9.${jwt({ role: "anon", iss: "supabase" })}.${"s1gnature".repeat(3)}`;
+  const dir = project({
+    "package.json": "{}", "package-lock.json": "{}",
+    "src/App.tsx": "const key = import.meta.env.VITE_AI_KEY;\n",
+    "dist/assets/index-abc123.js": `var a="${anon}";fetch("https://api.example.invalid",{headers:{Authorization:"Bearer ${ai}"}});`,
+    "build/static/main.js": `const s="${sr}";`,
+  });
+  const r = codeScan(dir);
+  const ids = r.findings.map((f) => f.id);
+  assert.ok(ids.some((id) => id.startsWith("scan:key-in-bundle:dist:")), "AI key in dist/ is found");
+  assert.ok(ids.includes("scan:service-role-in-bundle:build"), "service_role token in build/ is found");
+  assert.ok(!ids.some((id) => id.includes("in-bundle") && id.includes("anon")), "the public anon key is not a finding");
+  const f = r.findings.find((x) => x.id.startsWith("scan:key-in-bundle:dist:"));
+  assert.equal(f.severity, "critical");
+  assert.match(f.first, /^Rotate/);
+  assert.ok(!JSON.stringify(r).includes(ai) && !JSON.stringify(r).includes(sr), "values are never read out");
+  const outside = project({ "assets/x.js": `var k="${ai}";` });
+  const linked = project({ "package.json": "{}", "package-lock.json": "{}" });
+  try { fs.symlinkSync(outside, path.join(linked, "dist"), "dir"); } catch { /* no symlink rights (Windows): nothing to test */ }
+  assert.ok(!codeScan(linked).findings.some((x) => x.id.includes("in-bundle")), "a dist symlinked out of the project is not read");
+  for (const d of [dir, outside, linked]) fs.rmSync(d, { recursive: true });
+});

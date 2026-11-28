@@ -723,6 +723,60 @@ export function codeScan(dir = ".") {
   if (hasDeps && !["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"].some((f) => fs.existsSync(path.join(root, f))))
     add({ id: "scan:no-lockfile", severity: "low", where: "package.json", title: "No lockfile", why: "Without a lockfile every build may install different versions of your dependencies, so the app you tested isn't the app you ship.", fix: "Commit the lockfile your package manager creates.", first: null, prompt: "My project has no lockfile. Run the install for the package manager this project uses, commit the lockfile it creates, and make the build use it." });
 
+  // The built app (dist/, build/, out/, .next/static) is skipped above because it repeats the source. But it is what
+  // ships to every visitor, and it holds values the source only names: a VITE_ or NEXT_PUBLIC_ variable is replaced by
+  // its value at build time. Priberry's study found AI keys shipped this way in about 1 in 30 public Lovable apps.
+  // Only key shapes and service_role tokens are looked for here, never code patterns, and values are never shown.
+  for (const out of ["dist", "build", "out", ".next/static"]) {
+    const top = path.join(root, out);
+    let st;
+    try {
+      st = fs.lstatSync(top);
+    } catch {
+      continue;
+    }
+    if (!st.isDirectory()) continue; // not a symlink out of the project
+    const stack = [top];
+    let read = 0;
+    while (stack.length && read < 2000) {
+      const d = stack.pop();
+      let entries = [];
+      try {
+        entries = fs.readdirSync(d, { withFileTypes: true });
+      } catch {}
+      for (const e of entries) {
+        const full = path.join(d, e.name);
+        if (e.isDirectory()) stack.push(full);
+        if (!e.isFile() || !/\.(m?js|cjs|html|json)$/.test(e.name)) continue;
+        let text;
+        try {
+          if (fs.statSync(full).size > 8e6) continue;
+          text = fs.readFileSync(full, "utf8");
+        } catch {
+          continue;
+        }
+        read++;
+        const name = rel(full);
+        for (const [kind, re] of KEY_SHAPES) {
+          for (const m of text.matchAll(re)) {
+            if (PLACEHOLDER.test(m[0].slice(6)) || /^(.)\1+$/.test(m[0].slice(-12))) continue;
+            add({ id: `scan:key-in-bundle:${out}:${shortHash(kind)}`, severity: "critical", where: `${name}:${lineOf(text, m.index)}`, title: `${kind[0].toUpperCase()}${kind.slice(1)} is in the built app that ships to visitors`, why: `The ${out}/ folder is what gets deployed, and anyone who opens the app can read this key from its JavaScript. The source may only name it (a VITE_ or NEXT_PUBLIC_ variable is swapped for its value when the app is built), so the key can be missing from the code and still be public.`, fix: "Move the call that needs this key into a server function, read the key there from a secret, and rebuild.", first: "Rotate this key now: if the app was ever deployed with it, it is already public.", prompt: `My built app in ${out}/ contains ${kind}. Don't show me the value. First tell me where to rotate it. Then find which environment variable puts it into the browser build (a VITE_ or NEXT_PUBLIC_ prefix, or a define in the build config), move the code that uses it into a server function or Supabase edge function that reads it from a secret, rebuild, and confirm the key no longer appears anywhere in ${out}/.` });
+            break;
+          }
+        }
+        for (const m of text.matchAll(/\beyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{8,}/g)) {
+          let role = "";
+          try {
+            role = JSON.parse(Buffer.from(m[1], "base64url").toString("utf8")).role;
+          } catch {}
+          if (role !== "service_role") continue;
+          add({ id: `scan:service-role-in-bundle:${out}`, severity: "critical", where: `${name}:${lineOf(text, m.index)}`, title: "The Supabase service_role key is in the built app that ships to visitors", why: "The service_role key skips every Row Level Security rule. It's in the deployed JavaScript, so anyone can read, change or delete everything in the database.", fix: "Use the publishable (anon) key in the browser and move admin work into an edge function that checks who's calling.", first: "Rotate the service_role key in the Supabase dashboard now, before anything else.", prompt: `My built app in ${out}/ contains my Supabase service_role key. Don't show me the value. First tell me how to rotate it in the Supabase dashboard. Then find what puts it into the browser build, replace it with the publishable key, move anything that needs admin rights into an edge function that checks the signed-in user, rebuild, and confirm the key no longer appears in ${out}/.` });
+          break;
+        }
+      }
+    }
+  }
+
   const order = ["critical", "high", "medium", "low", "info"];
   findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
   return { source: "your project's files", dir: root, files: files.length, findings, truncated: walked.truncated, unread, gitUnavailable, nested: walked.nested };

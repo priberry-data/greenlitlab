@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.5.1 (unreleased)
+## 0.5.2
+
+- **Keys baked into the built app are found.**
+  - `greenlitlab scan` now also reads `dist/`, `build/`, `out/` and `.next/static` for key shapes and Supabase service_role tokens. These are the files that ship to visitors.
+  - A `VITE_` or `NEXT_PUBLIC_` variable is swapped for its value when the app is built, so a key can be missing from the source and still be public. Priberry's study found AI keys shipped this way in about 1 in 30 public Lovable apps.
+  - Values are never shown. A build folder that is a symlink out of the project is not read.
+- Every key finding in a built app says to rotate the key first.
+
+## 0.5.1
 
 Hand-checked against real public Lovable projects (25 November 2026). Each wrong answer became a test case.
 
