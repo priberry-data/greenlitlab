@@ -11,3 +11,7 @@ test("server.json versions equal package.json", () => {
   assert.equal(server.version, version, "server.json version");
   for (const p of server.packages) assert.equal(p.version, version, `server.json packages[${p.identifier}] version`);
 });
+
+test(".claude-plugin/plugin.json version equals package.json", () => {
+  assert.equal(read(".claude-plugin/plugin.json").version, read("package.json").version);
+});

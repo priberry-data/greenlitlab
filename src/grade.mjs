@@ -934,12 +934,18 @@ export async function dbScan(plan, { fetcher = fetch, maxBytes = 8 * 1024 * 1024
 }
 
 // Every fix prompt in one, worst first, for people who'd rather paste once. The builder still gets one
-// problem at a time, and checks in after each.
+// problem at a time, and checks in after each, and the last step sends the person back to check again.
+// site/app.js has the same wording; test/prompts.test.mjs checks the two stay identical.
 export function allPrompts(r) {
   const list = r.findings.filter((f) => f.prompt);
   if (!list.length) return "";
+  let host = r.url;
+  try {
+    host = new URL(r.url).host;
+  } catch {}
   const head = `My app has ${list.length} problem${list.length > 1 ? "s" : ""} to fix. Work through them in this order, one at a time. After each one, tell me what you changed before moving on. Don't change anything unrelated.`;
-  return [head, ...list.map((f, i) => `${i + 1}. ${f.title}.\n${f.prompt}`)].join("\n\n");
+  const again = `When every fix is live, check again at https://greenlit.priberry.com/?url=${host} and tell me the new grade.`;
+  return [head, ...list.map((f, i) => `${i + 1}. ${f.title}.\n${f.prompt}`), again].join("\n\n");
 }
 
 export const VERDICT = {

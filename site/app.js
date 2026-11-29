@@ -59,8 +59,18 @@
   };
 
   // The same wording as allPrompts() in src/grade.mjs, so the web and the CLI give the same combined prompt.
-  const allPrompts = (list) =>
-    [`My app has ${list.length} problem${list.length > 1 ? "s" : ""} to fix. Work through them in this order, one at a time. After each one, tell me what you changed before moving on. Don't change anything unrelated.`, ...list.map((f, i) => `${i + 1}. ${f.title}.\n${f.prompt}`)].join("\n\n");
+  // test/prompts.test.mjs checks the two stay identical. The last step brings the person back to check again.
+  const allPrompts = (list, host) =>
+    [`My app has ${list.length} problem${list.length > 1 ? "s" : ""} to fix. Work through them in this order, one at a time. After each one, tell me what you changed before moving on. Don't change anything unrelated.`, ...list.map((f, i) => `${i + 1}. ${f.title}.\n${f.prompt}`), `When every fix is live, check again at https://greenlit.priberry.com/?url=${host} and tell me the new grade.`].join("\n\n");
+
+  // A visitor sent from one of Priberry's studies (a link with from=study-<name> and the app's address) sees one
+  // plain line above the result. It says where they came from, never that their app is fine.
+  const studyLine = (search) => {
+    const q = new URLSearchParams(search);
+    return /^study-[a-z0-9-]{1,60}$/.test(q.get("from") || "") && q.get("url") ? "From the study: 1 in 5 public Lovable apps leaked. Here's what this check found on yours." : null;
+  };
+  // Read once: the first check rewrites the address bar to ?url=… and drops from=.
+  const fromStudy = studyLine(location.search);
 
   const copyButton = (text, label = "Copy") => {
     const b = el("button", "copy", label);
@@ -183,6 +193,7 @@
   function render(r) {
     const card = el("div", "card");
     out.replaceChildren(card);
+    if (fromStudy) out.prepend(el("p", "note from-study", fromStudy));
     const host = (() => {
       try {
         return new URL(r.url).host;
@@ -216,7 +227,7 @@
     const fixes = r.findings.filter((x) => x.prompt);
     if (fixes.length > 1) {
       const all = el("div", "all-fixes");
-      all.append(el("span", null, `${fixes.length} fixes. Paste them one at a time, or all at once:`), copyButton(allPrompts(fixes), "Copy all fixes"));
+      all.append(el("span", null, `${fixes.length} fixes. Paste them one at a time, or all at once:`), copyButton(allPrompts(fixes, host), "Copy all fixes"));
       card.append(all);
     }
     let n = 0;

@@ -239,3 +239,4 @@ h2 { font-size: clamp(28px, 3.6vw, 40px); letter-spacing: -0.035em; line-height:
 .logos svg { height: 18px; width: auto; fill: currentColor; display: block; }
 .logos .wm svg { height: 20px; }
 .logos .wide svg { height: 15px; }
+.from-study { margin: 0 0 12px; }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3
+
+- **"Copy all fixes" ends with a re-check.** The combined prompt (`--prompt all`, the web page's Copy all fixes button, and the MCP tool's `allFixes`) now closes with: "When every fix is live, check again at https://greenlit.priberry.com/?url=<your app> and tell me the new grade." The web and the CLI give the same words, and a test keeps them identical.
+- **Claude Code plugin.** The repo is now a Claude Code plugin (`.claude-plugin/plugin.json` and `.mcp.json`) that runs `npx -y greenlitlab mcp`.
+- **MCP registry.** Each release now also publishes to registry.modelcontextprotocol.io from GitHub Actions, signed in with the workflow's own GitHub identity.
+- Public report pages name all five free tools from Priberry: Launch Blockers, Greenlit, Crumple, Tare and MarkOS.
+
 ## 0.5.2
 
 - **Keys baked into the built app are found.**

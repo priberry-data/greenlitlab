@@ -1,0 +1,21 @@
+{
+  "name": "greenlit",
+  "displayName": "Greenlit",
+  "version": "0.5.3",
+  "description": "Is your AI-built app safe to launch? A grade from A to F for apps built with Lovable, Bolt, v0, Replit or Emergent, with a fix prompt for every problem. Checks leaks, open data and launch basics.",
+  "author": {
+    "name": "Priberry",
+    "email": "hello@priberry.com",
+    "url": "https://priberry.com"
+  },
+  "homepage": "https://greenlit.priberry.com",
+  "repository": "https://github.com/priberry-data/greenlitlab",
+  "license": "Apache-2.0",
+  "keywords": [
+    "security",
+    "lovable",
+    "supabase",
+    "vibe-coding",
+    "mcp"
+  ]
+}

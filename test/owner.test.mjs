@@ -109,6 +109,16 @@ test("report: the page and badge show the date, escape everything, and expire af
   assert.match(reportPage(null, "x.example"), /No report has been published/);
 });
 
+test("report: the footer names all five free tools, on a report and on a missing one", () => {
+  const r = toReport({ url: "https://shop.example", grade: "A", score: 99, verdict: "Fine", builder: null, scripts: 1, findings: [] }, "shop.example", "2026-11-10T00:00:00Z");
+  for (const page of [reportPage(r, "shop.example", Date.parse("2026-11-20T00:00:00Z")), reportPage(null, "x.example")]) {
+    const foot = page.slice(page.indexOf("<footer"));
+    assert.match(foot, /Check your own app<\/a> · free tools from <a href="https:\/\/priberry.com">Priberry<\/a>:/);
+    for (const [name, href] of [["Launch Blockers", "/blockers/"], ["Greenlit", "/"], ["Crumple", "https://crumple.priberry.com"], ["Tare", "https://tare.priberry.com"], ["MarkOS", "https://markos.priberry.com"]])
+      assert.ok(foot.includes(`<a href="${href}"`) && foot.includes(`>${name}</a>`), `footer links ${name}`);
+  }
+});
+
 // --- review fixes (10 November 2026) ---
 test("scan: Supabase's own SQL format, comments, private schemas and service-role policies are read correctly", () => {
   const safe = project({ "package.json": "{}", "package-lock.json": "{}", "supabase/migrations/1.sql": [
