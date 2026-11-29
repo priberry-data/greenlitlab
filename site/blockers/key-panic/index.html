@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>key panic: an API key leaked. what to do, in order</title>
+<meta name="description" content="Your API key shipped in the browser, got committed to git or landed in a public repo. Five steps in the right order, and where to revoke it for OpenAI, Anthropic, Gemini, Stripe, Supabase, AWS and 12 more, each linked to the provider's own docs.">
+<link rel="canonical" href="https://greenlit.priberry.com/blockers/key-panic/">
+<meta name="theme-color" content="#0B0606">
+<link rel="icon" href="../brand/icon.svg" type="image/svg+xml">
+<link rel="preload" href="../fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="launch blockers">
+<meta property="og:title" content="Key panic: an API key leaked. Revoke it first.">
+<meta property="og:description" content="Five steps in the right order, and the exact place to revoke a key at 18 providers, each linked to the provider's own docs.">
+<meta property="og:url" content="https://greenlit.priberry.com/blockers/key-panic/">
+<meta property="og:image" content="https://greenlit.priberry.com/blockers/og.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../site.css?v=3">
+<link rel="stylesheet" href="../extra.css?v=3">
+<style>
+/* Key panic: page-only additions on top of the shared terminal styles. */
+.checked{font-size:13px;margin:0 0 22px}
+.steps{list-style:none;margin:0;padding:0;counter-reset:step;max-width:72ch}
+.steps>li{counter-increment:step;margin:0 0 34px}
+.steps>li:last-child{margin-bottom:0}
+.steps h3{margin:0 0 8px;font-size:16px;font-weight:600;color:var(--hi)}
+.steps h3::before{content:"[" counter(step) "] ";color:var(--dim)}
+.steps p{margin:0 0 10px}
+.steps .plus{margin:6px 0 10px}
+.flow{font-size:12.5px;margin:12px 0}
+.jump{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px}
+.jump a{text-decoration:none;white-space:nowrap}
+.prov{border-top:1px dashed var(--line);padding:22px 0 4px;max-width:78ch;overflow-wrap:anywhere}
+.prov:first-of-type{border-top:0;padding-top:4px}
+.prov h3{margin:0 0 10px;font-size:16px;font-weight:600;color:var(--hi)}
+.prov h3 a{color:var(--dim);text-decoration:none;font-weight:400;margin-left:8px}
+.prov h3 a:hover{color:var(--bg)}
+.prov .pubkey{margin:0 0 12px;padding:8px 12px;border:1px dashed var(--line-hi);font-size:14px}
+.kp{margin:0;display:grid;grid-template-columns:11ch 1fr;gap:10px 18px}
+.kp dt{color:var(--dim)}
+.kp dd{margin:0}
+.src{font-size:13px;white-space:nowrap}
+.list td:first-child{white-space:normal}
+.pubtab .lbl{display:none}
+@media (max-width:760px){.pubtab .lbl{display:block;color:var(--hi);margin-top:8px}.pubtab td:last-child{color:var(--fg)}}
+@media (max-width:700px){.kp{grid-template-columns:1fr;gap:2px}.kp dd{margin-bottom:12px}}
+@media (max-width:640px){.prov{overflow-wrap:anywhere}.src{white-space:normal}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">skip to content</a>
+
+<header class="bar" role="banner">
+  <a class="home" href="../" aria-label="launch blockers home"><span class="logo" aria-hidden="true">■</span>launch blockers</a>
+  <nav aria-label="Sections">
+    <a href="#public"><kbd>1</kbd>public?</a>
+    <a href="#steps"><kbd>2</kbd>steps</a>
+    <a href="#providers"><kbd>3</kbd>providers</a>
+  </nav>
+  <div class="right">
+    <span class="clock dim" aria-hidden="true">tty1 <span id="clock">--:--:--</span></span>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-labelledby="hero-title">
+  <pre class="boot dim" aria-hidden="true">key-panic · (c) 2026 priberry
+step 1 .............. revoke the key<span class="x">  before anything else</span>
+step 2 .............. check usage, billing
+step 3 .............. move it to a server
+step 4 .............. rebuild and redeploy
+step 5 .............. confirm it's gone<span class="x">  bundle and git history</span></pre>
+
+  <h1 id="hero-title" class="wordmark">key<span>■</span>panic</h1>
+
+  <p class="tagline"><span class="p">&gt;</span> an API key leaked. revoke it first. then fix the code.<span class="cursor" aria-hidden="true"></span></p>
+
+  <p class="lede">Your key shipped in the browser bundle under a <code>VITE_</code> or <code>NEXT_PUBLIC_</code> name, got committed to git, or was pasted in a public repo. Moving the code doesn't make it safe. Anyone who copied the key still has it. So step 1 is always the same: <b>kill the key and make a new one</b>.</p>
+
+  <p class="checked dim">Date checked: 29 November 2026. Every provider step links to that provider's own documentation. Menus change, so if a step doesn't match what you see, follow the linked page.</p>
+
+  <div class="ctas">
+    <a class="key primary" href="#providers">[ find your provider ]</a>
+    <a class="key" href="#public">[ is this key meant to be public? ]</a>
+    <a class="key" href="#steps">[ the five steps ]</a>
+  </div>
+</section>
+
+<section id="public" class="window" aria-labelledby="public-t">
+  <h2 id="public-t" class="title"><span>═[1]═ is this key meant to be public?</span></h2>
+  <p class="big">Some keys are built to sit in the browser. If yours is one of these, you don't need to rotate it. What protects you is the setting behind it.</p>
+  <div class="scroll">
+  <table class="list pubtab">
+    <thead><tr><th scope="col">key</th><th scope="col">why it's fine in the browser</th><th scope="col">what actually protects you</th></tr></thead>
+    <tbody>
+      <tr><td>Stripe publishable key <code>pk_live_…</code> / <code>pk_test_…</code></td><td><span class="lbl">why it's fine</span>Stripe marks it safe to expose. It can't create charges or read account data. <a href="https://docs.stripe.com/keys">Stripe API keys</a></td><td><span class="lbl">what protects you</span>Keeping <code>sk_</code> and <code>rk_</code> keys on the server.</td></tr>
+      <tr><td>Supabase publishable key, or the legacy <code>anon</code> key</td><td><span class="lbl">why it's fine</span>Supabase says it's safe to expose in a web page or app. <a href="https://supabase.com/docs/guides/api/api-keys">Supabase API keys</a></td><td><span class="lbl">what protects you</span>Row Level Security. The key reaches only what your policies allow. <a href="../#patterns">Patterns 1 and 2</a></td></tr>
+      <tr><td>Firebase web config <code>apiKey</code></td><td><span class="lbl">why it's fine</span>Firebase says these keys are OK in code and checked-in config. <a href="https://firebase.google.com/docs/projects/api-keys">Firebase API keys</a></td><td><span class="lbl">what protects you</span>Security Rules and App Check. Unless the same key may also call Gemini: then it's a secret. <a href="#firebase">See Firebase</a></td></tr>
+      <tr><td>Google Maps key in a web page (Maps JavaScript, Static Maps)</td><td><span class="lbl">why it's fine</span>The page needs it to load the map, so every visitor can see it. Google says to restrict a leaked one first. <a href="https://developers.google.com/maps/api-security-best-practices">Maps security guide</a></td><td><span class="lbl">what protects you</span>Website restrictions and API restrictions, plus App Check for Maps JavaScript and Places. Replace it only if abuse goes on. <a href="#google-cloud">See Google Cloud</a></td></tr>
+      <tr><td>Clerk publishable key</td><td><span class="lbl">why it's fine</span>Clerk says it's safe on the frontend and needn't be rotated if made public. <a href="https://clerk.com/docs/guides/secure/rotate-api-keys#which-keys-to-rotate">Clerk: which keys to rotate</a></td><td><span class="lbl">what protects you</span>Keeping the Clerk secret key on the server.</td></tr>
+      <tr><td>Mapbox public token <code>pk.…</code></td><td><span class="lbl">why it's fine</span>Public tokens are the ones meant for maps in web and mobile apps. <a href="https://docs.mapbox.com/accounts/guides/tokens/">Mapbox tokens</a></td><td><span class="lbl">what protects you</span>URL restrictions on a public token you make, so other sites can't use it. The default token can't have them. Secret <code>sk.</code> tokens never go in the browser. <a href="#mapbox">See Mapbox</a></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Everything else is a secret: secret keys, restricted keys, <code>service_role</code>, access keys, auth tokens, personal access tokens. If one of those is public, start at step 1.</p>
+</section>
+
+<section id="steps" class="window" aria-labelledby="steps-t">
+  <h2 id="steps-t" class="title"><span>═[2]═ the five steps, in this order</span></h2>
+  <ol class="steps">
+    <li id="revoke">
+      <h3>Revoke and replace the key. Now.</h3>
+      <p>Before you touch the code. Not after the fix, not after the redeploy. Removing a key from your code doesn't take it back: copies live on in old builds, caches, forks and other people's clones. GitHub's own guide says revoking is the step that matters. <a href="https://docs.github.com/en/code-security/tutorials/remediate-leaked-secrets/remediating-a-leaked-secret">GitHub: remediating a leaked secret</a></p>
+      <ul class="plus">
+        <li>Open your provider below, delete or disable the leaked key, and create a new one.</li>
+        <li>Provider guides often say: create the new key, switch over, then delete the old one, so nothing goes down. Our advice when the key is already public: disable or delete it right away wherever the provider lets you, and accept a short outage. Every minute it stays live, someone else can use it.</li>
+        <li>Don't put the new key back where the old one leaked. It goes into a server's secret settings in step 3.</li>
+      </ul>
+    </li>
+    <li id="usage">
+      <h3>Check usage, logs and billing for abuse.</h3>
+      <p>Look at the window from when the key first went public until you revoked it. Each provider below says where.</p>
+      <ul class="plus">
+        <li>Spikes in requests or spend. Models, regions or products you don't use.</li>
+        <li>Things you didn't create: new keys, users, servers, functions. Emails or texts you didn't send.</li>
+        <li>Some logs are kept only a short time. Supabase's free plan keeps API logs for one day. Look today.</li>
+        <li>Set a spend limit or budget alert while you're there. If you find abuse, write to the provider's support with the dates.</li>
+      </ul>
+    </li>
+    <li id="move">
+      <h3>Move the call to a server.</h3>
+      <p>A <code>VITE_</code> variable is bundled into the code every visitor downloads. <a href="https://vite.dev/guide/env-and-mode#env-variables">Vite docs</a>. A <code>NEXT_PUBLIC_</code> variable is inlined into the JavaScript sent to the browser. <a href="https://nextjs.org/docs/app/guides/environment-variables#bundling-environment-variables-for-the-browser">Next.js docs</a>. Renaming it isn't enough. The call itself has to move.</p>
+<pre class="out flow">browser ─▶ your function ─▶ provider
+           <span class="dim">holds the key</span>
+<span class="dim">the browser never sees the key</span></pre>
+      <p>Paste this into Lovable, Bolt, Cursor or Claude Code:</p>
+<pre class="out prompt">My app calls an API from the browser with a secret key. Move every call that uses it into a server-side function (a Supabase Edge Function, a Vercel or Netlify function, a Cloudflare Worker, or my backend). Keep the key in that function's secret environment settings, with no VITE_ or NEXT_PUBLIC_ prefix. The browser calls my function, never the provider. Only signed-in users may call it, and limit how often each user can. Then list every place the old key name still appears.</pre>
+      <p class="dim">A server function anyone can call is the next leak. <a href="https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#8-unauthenticated-function">Pattern 8</a> covers it.</p>
+    </li>
+    <li id="redeploy">
+      <h3>Rebuild and redeploy.</h3>
+      <p>Put the new key in your host's secret settings, not in a <code>.env</code> file in git. Build again and deploy. Old deployments and cached files can stay reachable for a while. That's one more reason step 1 comes first: the key in them is already dead.</p>
+    </li>
+    <li id="confirm">
+      <h3>Confirm the key is gone.</h3>
+      <p><b>From the build.</b> Search your build folder for the variable name and for a distinctive chunk of the old key: about 12 characters from the middle, not the prefix every key shares. Never paste the whole key into a command.</p>
+      <pre class="out install"><span class="p">$</span> <span data-copy>grep -rn "A_UNIQUE_CHUNK" dist build out .next/static 2&gt;/dev/null</span></pre>
+      <p>Soon, <code>npx launch-blockers check</code> will scan <code>dist</code>, <code>build</code>, <code>out</code> and <code>.next/static</code> for you. Until then, use <code>grep</code>.</p>
+      <p><b>From git history.</b> GitHub secret scanning reads your whole history on every branch, and it's free on public repositories. <a href="https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning">About secret scanning</a>. To find the commits yourself:</p>
+      <pre class="out install"><span class="p">$</span> <span data-copy>git log -p -S "A_UNIQUE_CHUNK" --all</span></pre>
+      <p>Rewriting history doesn't un-leak a key. GitHub says copies stay in other people's clones and in forks, and that the first step is to revoke. <a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository">GitHub: removing sensitive data</a>. That's why step 1 is first.</p>
+    </li>
+  </ol>
+</section>
+
+<section id="providers" class="window" aria-labelledby="providers-t">
+  <h2 id="providers-t" class="title"><span>═[3]═ where to revoke it</span></h2>
+  <ul class="jump">
+    <li><a href="#openai">OpenAI</a></li>
+    <li><a href="#anthropic">Anthropic</a></li>
+    <li><a href="#gemini">Gemini</a></li>
+    <li><a href="#google-cloud">Google Cloud</a></li>
+    <li><a href="#openrouter">OpenRouter</a></li>
+    <li><a href="#stripe">Stripe</a></li>
+    <li><a href="#supabase">Supabase</a></li>
+    <li><a href="#firebase">Firebase</a></li>
+    <li><a href="#resend">Resend</a></li>
+    <li><a href="#twilio">Twilio</a></li>
+    <li><a href="#aws">AWS</a></li>
+    <li><a href="#github">GitHub</a></li>
+    <li><a href="#mapbox">Mapbox</a></li>
+    <li><a href="#clerk">Clerk</a></li>
+    <li><a href="#replicate">Replicate</a></li>
+    <li><a href="#groq">Groq</a></li>
+    <li><a href="#mistral">Mistral</a></li>
+    <li><a href="#elevenlabs">ElevenLabs</a></li>
+  </ul>
+
+  <section class="prov" id="openai" aria-labelledby="openai-h">
+    <h3 id="openai-h">OpenAI<a href="#openai" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>On the API keys page, <code>platform.openai.com/api-keys</code>, delete the leaked key and create a new one. OpenAI says to rotate a leaked key immediately. <a class="src" href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI docs</a></dd>
+      <dt>usage</dt><dd>The Usage page, <code>platform.openai.com/usage</code>. <a class="src" href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI docs</a></dd>
+      <dt>watch out</dt><dd>OpenAI says never to deploy a key in browsers or mobile apps. Spend alerts alone don't stop traffic; a hard spend limit does. <a class="src" href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">OpenAI docs</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="anthropic" aria-labelledby="anthropic-h">
+    <h3 id="anthropic-h">Anthropic (Claude API)<a href="#anthropic" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>In the Claude Console, API keys (<code>platform.claude.com/settings/keys</code>), open the three-dot menu next to the key and choose Delete API key. Then Create key for a new one. <a class="src" href="https://support.claude.com/en/articles/8384961-what-should-i-do-if-i-suspect-my-api-key-has-been-compromised">compromised key help</a></dd>
+      <dt>usage</dt><dd>The Usage page, <code>platform.claude.com/usage</code>, filtered to that key. Spend is on <code>platform.claude.com/cost</code>. <a class="src" href="https://support.claude.com/en/articles/9534590-cost-and-usage-reporting-in-the-claude-console">cost and usage reporting</a></dd>
+      <dt>watch out</dt><dd>Disable can be undone; Delete is permanent. For a leaked key, delete. If your code sets <code>dangerouslyAllowBrowser</code> or the <code>anthropic-dangerous-direct-browser-access</code> header, the key is in the browser. <a class="src" href="https://platform.claude.com/docs/en/manage-claude/authentication">Claude API authentication</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="gemini" aria-labelledby="gemini-h">
+    <h3 id="gemini-h">Google Gemini / Google AI Studio<a href="#gemini" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>Disable the leaked key in the Google Cloud console. Make a new key in Google AI Studio (<code>aistudio.google.com/api-keys</code>) and deploy it. Delete the old key only once the new one works. Google's checklist makes and checks the new key before disabling the old one, so nothing goes down. For a key that's already public, we'd disable first and take the short outage. If you don't see Disable, delete it on the Credentials page; a deleted key can be restored within 30 days. <a class="src" href="https://aistudio.google.com/docs/api-key#leak-response">Gemini leak response</a> · <a class="src" href="https://docs.cloud.google.com/docs/authentication/api-keys">Google Cloud API keys</a></dd>
+      <dt>usage</dt><dd>AI Studio's Usage page (<code>aistudio.google.com/usage</code>), plus billing and API usage in the Google Cloud console. <a class="src" href="https://aistudio.google.com/docs/api-key#leak-response">Gemini leak response</a></dd>
+      <dt>watch out</dt><dd>Since 28 May 2026, new keys made in AI Studio are auth keys. They're tied to a service account and limited to the Gemini API by default, and Google says it stops leaked ones fast. An older standard key made in the Cloud console needs a restriction: the Gemini API rejects unrestricted standard keys. Either way, don't wait for Google to block it. <a class="src" href="https://aistudio.google.com/docs/api-key">Gemini API keys</a> · <a class="src" href="https://aistudio.google.com/docs/api-key#restricting-keys">restricting keys</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="google-cloud" aria-labelledby="google-cloud-h">
+    <h3 id="google-cloud-h">Google Cloud API keys (Maps and others)<a href="#google-cloud" aria-label="permalink">#</a></h3>
+    <p class="pubkey">A Maps key used in a web page is visible to every visitor. If it leaked from there, Google says to restrict it first: website restrictions, API restrictions, and App Check for Maps JavaScript and Places. Replace it only if it can't be restricted or abuse goes on after you do. <a href="https://developers.google.com/maps/api-security-best-practices">Maps security guide</a></p>
+    <dl class="kp">
+      <dt>revoke</dt><dd>Any other leaked key: on the Credentials page (<code>console.cloud.google.com/apis/credentials</code>), select the key and click Delete. Google says it's rejected after a few minutes. Then create a new key with API and application restrictions. A deleted key can be restored within 30 days. <a class="src" href="https://docs.cloud.google.com/docs/authentication/api-keys">Google Cloud API keys</a> · <a class="src" href="https://developers.google.com/maps/api-security-best-practices">deleting a key</a></dd>
+      <dt>usage</dt><dd>Metrics Explorer: add a filter on the label <code>credential_id</code> and pick the key. It shows which APIs that key called. Then check billing for the same days. <a class="src" href="https://developers.google.com/maps/api-security-best-practices">checking API key usage</a></dd>
+      <dt>watch out</dt><dd>Rotate key makes a new key with the old one's restrictions, but the old key keeps working until you delete it. For a public leak, delete it now instead. Google calls unrestricted keys insecure: set both API and application restrictions on the new key. <a class="src" href="https://docs.cloud.google.com/docs/authentication/api-keys">Google Cloud API keys</a> · <a class="src" href="https://developers.google.com/maps/api-security-best-practices">rotating with care</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="openrouter" aria-labelledby="openrouter-h">
+    <h3 id="openrouter-h">OpenRouter<a href="#openrouter" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>At <code>openrouter.ai/settings/keys</code>, delete the leaked key and create a new one. <a class="src" href="https://openrouter.ai/docs/api-keys">OpenRouter API keys</a></dd>
+      <dt>usage</dt><dd>The Activity page, <code>openrouter.ai/activity</code>, filtered by API key. <a class="src" href="https://openrouter.ai/docs/guides/features/activity">OpenRouter activity</a></dd>
+      <dt>watch out</dt><dd>OpenRouter is a GitHub secret scanning partner and may email you about a leak. A key with no credit limit can spend your whole balance, auto top-ups included. Set a limit on the new key. <a class="src" href="https://openrouter.ai/docs/api-keys">OpenRouter API keys</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="stripe" aria-labelledby="stripe-h">
+    <h3 id="stripe-h">Stripe<a href="#stripe" aria-label="permalink">#</a></h3>
+    <p class="pubkey">Publishable keys (<code>pk_</code>) are meant to be public. Stripe says they're safe to expose. Secret (<code>sk_</code>) and restricted (<code>rk_</code>) keys are not.</p>
+    <dl class="kp">
+      <dt>revoke</dt><dd>On the API keys page (<code>dashboard.stripe.com/apikeys</code>), open the ⋯ menu on the key, choose Rotate key, and set Expiry to Now. <a class="src" href="https://docs.stripe.com/keys#rolling-keys">rolling keys</a></dd>
+      <dt>usage</dt><dd>The key's ⋯ menu, View request logs, opens its requests in Workbench. <a class="src" href="https://docs.stripe.com/keys#view-request-logs">request logs</a></dd>
+      <dt>watch out</dt><dd>Rotation can keep the old key working for up to 7 days. For a leak, pick Now. Webhook signing secrets are separate from API keys. <a class="src" href="https://docs.stripe.com/keys#rolling-keys">rolling keys</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="supabase" aria-labelledby="supabase-h">
+    <h3 id="supabase-h">Supabase<a href="#supabase" aria-label="permalink">#</a></h3>
+    <p class="pubkey">The publishable key and the legacy <code>anon</code> key are meant to be public. They reach only what Row Level Security allows. Secret keys and <code>service_role</code> are not.</p>
+    <dl class="kp">
+      <dt>revoke</dt><dd>Create a new secret key in Settings › API Keys, then delete the leaked secret key. Deleting can't be undone. For a leaked legacy <code>service_role</code> key: switch clients to a new secret key and a publishable key, then deactivate the legacy keys. Then, on the JWT signing keys page, click Migrate JWT secret, then Rotate keys, and revoke the legacy secret under Previously used. <a class="src" href="https://supabase.com/docs/guides/security/rotate-leaked-api-keys">rotating leaked keys</a> · <a class="src" href="https://supabase.com/docs/guides/auth/signing-keys">JWT signing keys</a></dd>
+      <dt>usage</dt><dd>Logs in the dashboard, filtered to API Gateway requests. Retention depends on your plan: 1 day on Free, 7 on Pro. <a class="src" href="https://supabase.com/docs/guides/telemetry/logs">Supabase logs</a></dd>
+      <dt>watch out</dt><dd>Supabase's order switches clients first. If someone is using the leaked key now, it says to retire it right away, even though parts of your app stop working. Deactivating the legacy keys turns off <code>anon</code> and <code>service_role</code> together. Don't re-enable them for a missed client; that brings the leaked key back. Revoking the legacy JWT secret right away signs out everyone who's signed in. To avoid that, wait at least 1 hour 15 minutes after Rotate keys (with 1-hour sessions), so current sessions expire. <a class="src" href="https://supabase.com/docs/guides/security/rotate-leaked-api-keys">rotating leaked keys</a> · <a class="src" href="https://supabase.com/docs/guides/auth/signing-keys">JWT signing keys</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="firebase" aria-labelledby="firebase-h">
+    <h3 id="firebase-h">Firebase<a href="#firebase" aria-label="permalink">#</a></h3>
+    <p class="pubkey">The web config <code>apiKey</code> is meant to be public. Firebase says these keys are fine in code. Your data is protected by Security Rules and App Check, not by hiding the key.</p>
+    <dl class="kp">
+      <dt>revoke</dt><dd>What needs rotating is a service account private key (the Admin SDK JSON file). In the Google Cloud console, Service accounts › the account › Keys › Delete. Make a new one in the Firebase console, Settings › Service accounts. <a class="src" href="https://docs.cloud.google.com/iam/docs/keys-create-delete">deleting service account keys</a> · <a class="src" href="https://firebase.google.com/docs/admin/setup">Admin SDK setup</a></dd>
+      <dt>usage</dt><dd>Cloud Logging audit logs, for activity by that service account. Admin Activity logs are always on. Data Access logs, which show what was read, are off by default except for BigQuery, so reads may not show up. <a class="src" href="https://docs.cloud.google.com/docs/security/compromised-credentials">compromised credentials</a> · <a class="src" href="https://docs.cloud.google.com/logging/docs/audit">audit logs</a></dd>
+      <dt>watch out</dt><dd>If your Firebase key is also allowed to call Gemini, it's a secret now. Firebase says never allow the Gemini Developer API on a public key; use a separate restricted key. <a class="src" href="https://firebase.google.com/docs/projects/api-keys#use-separate-keys-for-specific-apis">separate keys</a>. Deleting a service account key doesn't cancel short-lived tokens already made from it; disabling the service account does. That cuts off every app using the account, the new key too. Wait at least 60 minutes before turning it back on, or up to 12 hours if you extended token lifetimes. <a class="src" href="https://docs.cloud.google.com/iam/docs/keys-create-delete">deleting service account keys</a> · <a class="src" href="https://docs.cloud.google.com/docs/security/compromised-credentials">compromised credentials</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="resend" aria-labelledby="resend-h">
+    <h3 id="resend-h">Resend<a href="#resend" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>On <code>resend.com/api-keys</code>, click More options, then Remove API key. It stops working at once. Create a replacement. <a class="src" href="https://resend.com/docs/knowledge-base/how-to-handle-a-leaked-api-key">Resend docs</a></dd>
+      <dt>usage</dt><dd>Logs (<code>resend.com/logs</code>) filtered by API key, and Emails (<code>resend.com/emails</code>) for what was sent. <a class="src" href="https://resend.com/docs/knowledge-base/how-to-handle-a-leaked-api-key">Resend docs</a></dd>
+      <dt>watch out</dt><dd>Resend keeps 30 days of activity, so look soon. Give the new key Sending access, not Full access. <a class="src" href="https://resend.com/docs/knowledge-base/how-to-handle-a-leaked-api-key">Resend docs</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="twilio" aria-labelledby="twilio-h">
+    <h3 id="twilio-h">Twilio<a href="#twilio" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>Auth Token: account settings › Keys &amp; Credentials › API keys &amp; tokens. Request a secondary token, update your apps, then Promote to primary. The old token stops working. API keys: open each one and click Delete this API Key. <a class="src" href="https://www.twilio.com/docs/usage/fraud-response-guide/contain#rotate-auth-token">rotate auth token</a></dd>
+      <dt>usage</dt><dd>Billing &amp; Usage › Account usage. Then Monitor › Logs › Calls and Messaging, and the Audit Events log. <a class="src" href="https://www.twilio.com/docs/usage/how-do-i">Twilio usage</a> · <a class="src" href="https://www.twilio.com/docs/usage/fraud-response-guide/analyze">fraud guide</a></dd>
+      <dt>watch out</dt><dd>Untick Geo permissions for countries you don't serve, and turn on SMS Pumping Protection, so a stolen credential can't run up calls and texts. <a class="src" href="https://www.twilio.com/docs/usage/fraud-response-guide/contain#restrict-geographic-permissions">geo permissions</a> · <a class="src" href="https://www.twilio.com/docs/usage/fraud-response-guide/contain#enable-twilio-fraud-protection">SMS pumping</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="aws" aria-labelledby="aws-h">
+    <h3 id="aws-h">AWS access keys<a href="#aws" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>Sign in as the root user or another admin, not as the leaked user. IAM console › Users › the user › Security credentials › Access keys. Choose Actions › Deactivate on the leaked key, create a new one, then Actions › Delete on the leaked one. A user can have only two access keys, so if there are already two, you can't create first. <a class="src" href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id-credentials-access-keys-update.html">updating access keys</a> · <a class="src" href="https://docs.aws.amazon.com/general/latest/gr/iam-service.html">IAM quotas</a></dd>
+      <dt>usage</dt><dd>CloudTrail Event history for access keys, policies, roles or users you didn't create. Cost Explorer for charges. Check every Region. <a class="src" href="https://repost.aws/knowledge-center/potential-account-compromise">AWS Knowledge Center</a></dd>
+      <dt>watch out</dt><dd>Temporary credentials already made from the key keep working after you delete it: up to 36 hours, 12 by default. To stop them, attach a deny policy such as AWSDenyAll to the user. That blocks the new key too, until you remove it. <a class="src" href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_control-access_disable-perms.html">temporary credentials</a>. AWS may attach a quarantine policy to the user. Don't remove it; follow the support case. It only partly limits charges and doesn't make the account safe. It also stops that user from changing its own keys or opening CloudTrail Event history, which is why you work as another admin. <a class="src" href="https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AWSCompromisedKeyQuarantineV3.html">quarantine policy</a> · <a class="src" href="https://docs.aws.amazon.com/awssupport/latest/user/security-checks.html#exposed-access-keys">exposed keys check</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="github" aria-labelledby="github-h">
+    <h3 id="github-h">GitHub personal access tokens<a href="#github" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>Settings › Developer settings › Personal access tokens › Fine-grained tokens or Tokens (classic). Click Delete next to the token. <a class="src" href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#deleting-a-personal-access-token">deleting a token</a></dd>
+      <dt>usage</dt><dd>Your security log, for what happened on your account. GitHub says only organization and enterprise audit logs can be searched for one token's events. <a class="src" href="https://docs.github.com/en/code-security/tutorials/remediate-leaked-secrets/remediating-a-leaked-secret">remediating a leaked secret</a></dd>
+      <dt>watch out</dt><dd>GitHub revokes a token pushed to a public repository or gist on its own. Check yours is gone anyway, then look at what it did while it was live. <a class="src" href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/token-expiration-and-revocation">token revocation</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="mapbox" aria-labelledby="mapbox-h">
+    <h3 id="mapbox-h">Mapbox<a href="#mapbox" aria-label="permalink">#</a></h3>
+    <p class="pubkey">Public tokens (<code>pk.</code>) are meant for the browser. Secret tokens (<code>sk.</code>) must never be there.</p>
+    <dl class="kp">
+      <dt>revoke</dt><dd>A leaked secret <code>sk.</code> token: on the Access tokens page (<code>console.mapbox.com/account/access-tokens</code>), delete it first, then make a new one. Deleting is permanent. Mapbox's usual order (new token, redeploy, then delete) is for a planned change. If you delete the default public token, Mapbox makes a new one for you. <a class="src" href="https://docs.mapbox.com/accounts/guides/tokens/#rotating-access-tokens">rotating tokens</a></dd>
+      <dt>usage</dt><dd>The Statistics page, <code>console.mapbox.com/account/statistics</code>. <a class="src" href="https://docs.mapbox.com/accounts/guides/tokens/">Mapbox tokens</a></dd>
+      <dt>watch out</dt><dd>A token with secret scopes is shown only once. Put it straight into your server's secret settings. URL restrictions can't go on the default public token, and they don't work for mobile apps built with the Mapbox SDKs. For a web app, make a new public token, restrict it to your sites, and use that. Mapbox calls URL restrictions best-effort, not a lock. <a class="src" href="https://docs.mapbox.com/accounts/guides/tokens/#url-restrictions">URL restrictions</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="clerk" aria-labelledby="clerk-h">
+    <h3 id="clerk-h">Clerk<a href="#clerk" aria-label="permalink">#</a></h3>
+    <p class="pubkey">The publishable key is meant to be public. Clerk says it needn't be rotated if exposed. The secret key is not.</p>
+    <dl class="kp">
+      <dt>revoke</dt><dd>Dashboard › API keys: add a new secret key, set it as <code>CLERK_SECRET_KEY</code> everywhere, redeploy, then delete the old key. <a class="src" href="https://clerk.com/docs/guides/secure/rotate-api-keys#rotate-your-secret-key">rotate your secret key</a></dd>
+      <dt>usage</dt><dd>Each secret key shows when it was last used on the API keys page. <a class="src" href="https://clerk.com/docs/guides/secure/rotate-api-keys#rotate-your-secret-key">rotate your secret key</a></dd>
+      <dt>watch out</dt><dd>Clerk warns you if the old key was used recently. After a leak, that use may not be yours. Delete it as soon as your redeploy works. <a class="src" href="https://clerk.com/docs/guides/secure/rotate-api-keys">Clerk key rotation</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="replicate" aria-labelledby="replicate-h">
+    <h3 id="replicate-h">Replicate<a href="#replicate" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>On <code>replicate.com/account/api-tokens</code>, click disable next to the token. Create a new one. <a class="src" href="https://replicate.com/docs/topics/security/api-tokens#disabling-api-tokens">disabling tokens</a></dd>
+      <dt>usage</dt><dd>Current usage is on your account billing page, <code>replicate.com/account/billing</code>. <a class="src" href="https://replicate.com/docs/topics/billing">Replicate billing</a></dd>
+      <dt>watch out</dt><dd>Replicate scans public GitHub repos and may disable a leaked token itself and email you. Apps on that token stop working until they get the new one. <a class="src" href="https://replicate.com/docs/topics/security/api-tokens">Replicate API tokens</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="groq" aria-labelledby="groq-h">
+    <h3 id="groq-h">Groq<a href="#groq" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>Revoke the key at <code>console.groq.com/keys</code>, make a new one, and redeploy. <a class="src" href="https://console.groq.com/docs/production-readiness/security-onboarding#incident-response">Groq docs</a></dd>
+      <dt>usage</dt><dd>Pick the project, then the Dashboard's Usage, Metrics and Logs pages. <a class="src" href="https://console.groq.com/docs/projects">Groq projects</a></dd>
+      <dt>watch out</dt><dd>Keys belong to the project they were made in, so check the right one. <a class="src" href="https://console.groq.com/docs/projects">Groq projects</a>. Groq's own words: "Never reuse compromised keys, even temporarily." <a class="src" href="https://console.groq.com/docs/production-readiness/security-onboarding#incident-response">Groq incident response</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="mistral" aria-labelledby="mistral-h">
+    <h3 id="mistral-h">Mistral<a href="#mistral" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>Admins: Admin Panel › API › API Keys (<code>admin.mistral.ai/organization/api-keys</code>), then delete the key. You manage your own keys from your User Profile in Studio. Mistral's docs describe deleting only from the admin list, so if you can't delete yours in Studio, ask an admin. <a class="src" href="https://docs.mistral.ai/admin/identity-access/api-keys">Mistral API keys</a></dd>
+      <dt>usage</dt><dd>Admin Panel › API › Usage (<code>admin.mistral.ai/organization/usage</code>). <a class="src" href="https://docs.mistral.ai/admin/billing-usage/usage-limits">Mistral usage</a></dd>
+      <dt>watch out</dt><dd>A key keeps working until it's revoked or expires. A key with no expiry never stops on its own. The admin key list shows each key's last-used date. <a class="src" href="https://docs.mistral.ai/admin/identity-access/api-keys">Mistral API keys</a></dd>
+    </dl>
+  </section>
+
+  <section class="prov" id="elevenlabs" aria-labelledby="elevenlabs-h">
+    <h3 id="elevenlabs-h">ElevenLabs<a href="#elevenlabs" aria-label="permalink">#</a></h3>
+    <dl class="kp">
+      <dt>revoke</dt><dd>In API key settings (<code>elevenlabs.io/app/settings/api-keys</code>), create a new key and delete the old one. Service account keys: Workspace settings › Service Accounts. <a class="src" href="https://elevenlabs.io/docs/overview/administration/workspaces/api-keys#rotating-api-keys">rotating API keys</a></dd>
+      <dt>usage</dt><dd>Developers › Analytics › Usage, filtered by API key, and the Request Log tab. <a class="src" href="https://elevenlabs.io/docs/overview/administration/usage-analytics">usage analytics</a></dd>
+      <dt>watch out</dt><dd>A key committed to a public GitHub repo is disabled automatically, but only if third-party disabling is on for it. That's on by default for non-Enterprise plans and off for Enterprise plans. Give the new key a credit quota. <a class="src" href="https://elevenlabs.io/docs/overview/administration/workspaces/api-keys#detecting-leaked-keys">detecting leaked keys</a></dd>
+    </dl>
+  </section>
+
+  <p class="note dim">Missing a provider, or a step changed? Tell us: <a href="mailto:hello@priberry.com?subject=key%20panic">hello@priberry.com</a> · <a href="https://github.com/priberry-data/launch-blockers/issues">github issues</a>. Stop it happening again: <code>npx launch-blockers check</code> flags a secret named to ship to the browser before you deploy. <a href="../">launch blockers</a></p>
+</section>
+
+</main>
+
+<footer class="bar foot">
+  <span>© 2026 <a href="https://priberry.com">priberry</a> · part of <a href="/">greenlit</a>, the free safety grade for AI-built apps · also: <a href="https://crumple.priberry.com">crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">tare</a>, what your agent wastes · <a href="https://markos.priberry.com">markos</a>, an AI exec team on your own computer</span>
+  <span><a href="mailto:hello@priberry.com">hello@priberry.com</a> · <a href="https://priberry.com/privacy/">privacy</a></span>
+  <span class="dim">no cookies · no ad trackers · visits counted cookie-free by Cloudflare Web Analytics</span>
+  <span class="dim legal">Lovable, Bolt, v0, Replit, Cursor, Claude Code, Supabase and Firebase are trademarks of their owners. Launch Blockers is independent and not affiliated with any of them. The same goes for OpenAI, Anthropic, Google, Gemini, OpenRouter, Stripe, Resend, Twilio, AWS, GitHub, Mapbox, Clerk, Replicate, Groq, Mistral, ElevenLabs, Vercel, Netlify, Cloudflare, Vite and Next.js.</span>
+</footer>
+<script src="../site.js?v=4" defer></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a18f85d41ea64b02bb47e6ca80b4f81c"}'></script>
+</body>
+</html>

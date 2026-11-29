@@ -8,12 +8,18 @@ tick();
 setInterval(tick, 1000);
 
 // Number keys jump between windows, like function keys on an old terminal.
-const keys = { 1: "patterns", 2: "guard", 3: "prompts", 4: "limits", 5: "faq", 6: "start" };
+// The map comes from the nav itself, so every page's numbers point at its own windows.
+const keys = {};
+for (const a of document.querySelectorAll('nav a[href^="#"]')) {
+  const k = a.querySelector("kbd");
+  if (k) keys[k.textContent.trim()] = a.getAttribute("href").slice(1);
+}
 addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea|select/i.test(e.target.tagName)) return;
   const id = keys[e.key];
-  if (!id) return;
-  document.getElementById(id).scrollIntoView({ behavior: still ? "auto" : "smooth" });
+  const target = id && document.getElementById(id);
+  if (!target) return;
+  target.scrollIntoView({ behavior: still ? "auto" : "smooth" });
   history.replaceState(null, "", "#" + id);
 });
 
