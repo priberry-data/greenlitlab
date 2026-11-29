@@ -12,6 +12,8 @@
 npx greenlitlab myapp.lovable.app
 ```
 
+Runs on Mac, Windows and Linux (Node 20+).
+
 ## What it checks
 
 | Check | Where it runs |
