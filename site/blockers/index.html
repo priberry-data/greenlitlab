@@ -19,7 +19,7 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Launch Blockers","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://greenlit.priberry.com/blockers/","codeRepository":"https://github.com/priberry-data/launch-blockers","author":{"@type":"Organization","name":"Priberry","url":"https://priberry.com"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Launch Blockers","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Windows, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://greenlit.priberry.com/blockers/","codeRepository":"https://github.com/priberry-data/launch-blockers","author":{"@type":"Organization","name":"Priberry","url":"https://priberry.com"}}
 </script>
 <link rel="stylesheet" href="site.css?v=3">
 <link rel="stylesheet" href="extra.css?v=3">
@@ -28,7 +28,7 @@
 <a class="skip" href="#main">skip to content</a>
 
 <header class="bar" role="banner">
-  <a class="home" href="./" aria-label="launch blockers home"><span class="logo" aria-hidden="true">■</span>launch blockers<span class="dim ver"> <!--v-->0.2.1<!--/v--></span></a>
+  <a class="home" href="./" aria-label="launch blockers home"><span class="logo" aria-hidden="true">■</span>launch blockers<span class="dim ver"> <!--v-->0.2.4<!--/v--></span></a>
   <nav aria-label="Sections">
     <a href="#patterns"><kbd>1</kbd>patterns</a>
     <a href="#guard"><kbd>2</kbd>guard</a>
@@ -45,7 +45,7 @@
 <main id="main">
 
 <section class="hero" aria-labelledby="hero-title">
-  <pre class="boot dim" aria-hidden="true">launch-blockers v<!--v-->0.2.1<!--/v--> · (c) 2026 priberry
+  <pre class="boot dim" aria-hidden="true">launch-blockers v<!--v-->0.2.4<!--/v--> · (c) 2026 priberry
 patterns ............... <!--n-->18<!--/n--><span class="x">  each one on the public record</span>
 sources ................ linked<span class="x">  incidents, studies and the platforms' own rules</span>
 network ................ off<span class="x">  nothing is sent or downloaded at deploy time</span>
@@ -194,16 +194,20 @@ Firebase emulator before deploying.</pre>
     <dd>The skill and the deploy guard for Claude Code, in this project. Add <code>--global</code> for every project.</dd>
     <dt><span class="p">$</span> <span data-copy>npx launch-blockers list</span></dt>
     <dd>Every pattern, with the incident behind it.</dd>
+    <dt><span class="p">$</span> <span data-copy>npx launch-blockers rules</span></dt>
+    <dd>Writes <a href="https://priberry.com/research/ship-safe/">the 1-in-5 File</a> into AGENTS.md: security rules for your AI builder, from Priberry's studies of public Lovable apps. Add <code>--claude</code> for CLAUDE.md, <code>--cursor</code> for Cursor, <code>--print</code> to paste into Lovable Knowledge.</dd>
+    <dt><span class="p">$</span> <span data-copy>npx launch-blockers panic &lt;provider&gt;</span></dt>
+    <dd>A key leaked? What to do, in order, for that provider. <code>panic</code> alone lists the 18; the same steps are on <a href="key-panic/">key panic</a>.</dd>
     <dt><span class="p">$</span> <span data-copy>npx greenlitlab yourapp.com --mine</span></dt>
     <dd>The live check, for your own app.</dd>
   </dl>
-  <p class="dim">Version <!--v-->0.2.1<!--/v-->. Tell us what breaks: <a href="mailto:hello@priberry.com?subject=launch%20blockers">hello@priberry.com</a> · <a href="https://github.com/priberry-data/launch-blockers/issues">github issues</a></p>
+  <p class="dim">Version <!--v-->0.2.4<!--/v-->. Tell us what breaks: <a href="mailto:hello@priberry.com?subject=launch%20blockers">hello@priberry.com</a> · <a href="https://github.com/priberry-data/launch-blockers/issues">github issues</a></p>
 </section>
 
 </main>
 
 <footer class="bar foot">
-  <span>© 2026 <a href="https://priberry.com">priberry</a> · part of <a href="/">greenlit</a>, the free safety grade for AI-built apps · also: <a href="https://crumple.priberry.com">crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">tare</a>, what your agent wastes · <a href="https://markos.priberry.com">markos</a>, an AI exec team on your own computer</span>
+  <span>© 2026 <a href="https://priberry.com">priberry</a> · five free tools: <a href="/blockers/">launch blockers</a>, the documented leaks, checked before you deploy · <a href="/">greenlit</a>, the free safety grade for AI-built apps · <a href="https://crumple.priberry.com">crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">tare</a>, what your agent wastes · <a href="https://markos.priberry.com">markos</a>, an AI exec team on your own computer</span>
   <span><a href="mailto:hello@priberry.com">hello@priberry.com</a> · <a href="https://priberry.com/privacy/">privacy</a></span>
   <span class="dim">no cookies · no ad trackers · visits counted cookie-free by Cloudflare Web Analytics</span>
   <span class="dim legal">Lovable, Bolt, v0, Replit, Cursor, Claude Code, Supabase and Firebase are trademarks of their owners. Launch Blockers is independent and not affiliated with any of them.</span>
