@@ -82,8 +82,10 @@ jobs:
           name=$(node -p "require('./server.json').name"); v=$(node -p "require('./server.json').version")
           url="https://registry.modelcontextprotocol.io/v0.1/servers/$(node -p "encodeURIComponent('$name')")/versions/$v"
           if [ "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = "200" ]; then echo "$name $v is already in the MCP registry"; exit 0; fi
+          # The registry checks the npm package, which took about 10 minutes to show up for 0.5.3. Wait for it first.
+          n=$(node -p "require('./package.json').name")
+          for i in $(seq 1 40); do [ "$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$n/$v")" = "200" ] && break; echo "waiting for $n@$v on npm"; sleep 30; done
           ./mcp-publisher login github-oidc
-          # The registry checks the npm package, which can take a minute to show up after publishing.
           for i in 1 2 3 4 5; do ./mcp-publisher publish && exit 0; echo "retrying in 30s"; sleep 30; done
           exit 1
       - name: Dry run
