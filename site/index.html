@@ -71,14 +71,14 @@
       </div>
       <ul class="r-list">
         <li><i class="dot crit"></i><span>Stripe secret key in your JavaScript</span><em>critical</em></li>
-        <li><i class="dot crit"></i><span>Anyone can read the <code>profiles</code> table</span><em>critical</em></li>
+        <li><i class="dot crit"></i><span>Supabase <code>service_role</code> key in the page</span><em>critical</em></li>
         <li><i class="dot low"></i><span>No Content-Security-Policy</span><em>low</em></li>
       </ul>
       <div class="r-prompt">
         <div class="r-prompt-bar"><span>Fix 1 · paste into Lovable</span><span class="fake-copy">Copy</span></div>
         <p>My app ships a Stripe secret key in its frontend code. Move every call that uses it into a Supabase Edge Function, read the key from a secret there, and remove it from the client…</p>
       </div>
-      <p class="r-after"><span class="grade-sm g-A">A</span> after three prompts and one key change</p>
+      <p class="r-after"><span class="grade-sm g-A">A</span> after three prompts and two key changes</p>
     </figure>
   </section>
 
@@ -106,7 +106,7 @@
     <h2>What it looks for</h2>
     <p class="lede">Only what Greenlit confirmed moves your grade. What it couldn't see, it says. What only you know, it asks.</p>
     <dl class="checks">
-      <div><dt>Secret keys in your code</dt><dd>32 kinds, from Stripe, OpenAI, OpenRouter and AWS to Telegram bots and private keys, that anyone can copy from the JavaScript your site sends.</dd><span class="scope">on the web</span></div>
+      <div><dt>Secret keys in your code</dt><dd>32 kinds, from Stripe, OpenAI, OpenRouter and AWS to Telegram bots and private keys, that anyone can copy from the JavaScript your site sends. One already leaked? <a href="/blockers/key-panic/">Key Panic</a> lists what to do, in order.</dd><span class="scope">on the web</span></div>
       <div><dt>Your database's master key</dt><dd>A Supabase <code>service_role</code> or <code>sb_secret_</code> key in the browser lets anyone read and change everything.</dd><span class="scope">on the web</span></div>
       <div><dt>Your source code, handed out</dt><dd>Source maps that let anyone download the code behind your app.</dd><span class="scope">on the web</span></div>
       <div><dt>Clickjacking and missing headers</dt><dd>The settings that stop other sites from framing your app or injecting scripts into it.</dd><span class="scope">on the web</span></div>
@@ -149,7 +149,7 @@
 <footer class="foot wrap">
   <span class="mark small">greenl<span class="i">ı</span>t</span>
   <span>Made by <a href="https://priberry.com">Priberry</a>, the crash-test lab for AI agents. Also: <a href="https://crumple.priberry.com">Crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">Tare</a>, what your agent wastes · <a href="https://markos.priberry.com">MarkOS</a>, an AI exec team on your own computer.</span>
-  <span><a href="/blockers/">Launch Blockers</a> · <a href="/guides/">Guides</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
+  <span><a href="/blockers/">Launch Blockers</a> · <a href="/blockers/key-panic/">Key Panic</a> · <a href="/guides/">Guides</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
 </footer>
 
 <script src="/app.js?v=0.4.6" defer></script>
