@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- **Six Priberry tools.** The README, llms.txt, the site and guide footers and public report pages now name Rolelock too (`npx rolelock@0.1.0 ./my-app`), and the README and llms.txt give each tool its one command.
+
 ## 0.5.3
 
 - **"Copy all fixes" ends with a re-check.** The combined prompt (`--prompt all`, the web page's Copy all fixes button, and the MCP tool's `allFixes`) now closes with: "When every fix is live, check again at https://greenlit.priberry.com/?url=<your app> and tell me the new grade." The web and the CLI give the same words, and a test keeps them identical.

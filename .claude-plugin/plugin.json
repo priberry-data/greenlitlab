@@ -1,7 +1,7 @@
 {
   "name": "greenlit",
   "displayName": "Greenlit",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Is your AI-built app safe to launch? A grade from A to F for apps built with Lovable, Bolt, v0, Replit or Emergent, with a fix prompt for every problem. Checks leaks, open data and launch basics.",
   "author": {
     "name": "Priberry",
