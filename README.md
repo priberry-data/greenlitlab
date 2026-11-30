@@ -82,7 +82,7 @@ Greenlit comes from [Priberry](https://priberry.com), the crash-test lab for AI 
 
 - **[Launch Blockers](https://github.com/priberry-data/launch-blockers)**: the leaks AI-built apps ship, checked in your code. `npx launch-blockers check`
 - **[Rolelock](https://github.com/priberry-data/rolelock)**: can your users raise their own role? Finds two holes in Supabase apps: signed-in users who can raise their own role, and edge functions that use the secret key with an id from the request. `npx rolelock@0.1.0 ./my-app`
-- **Greenlit**: what a stranger can get from your live app. `npx greenlitlab yourapp.com`
+- **Greenlit**: what a stranger can see in your live app. `npx greenlitlab yourapp.com`
 - **[Crumple](https://github.com/priberry-data/crumplelab)**: a crash-test lab for AI coding agents. `npx crumplelab attack`
 - **[Tare](https://github.com/priberry-data/tarelab)**: where your coding agent's tokens go. `npx tarelab`
 - **[MarkOS](https://markos.priberry.com)**: an AI exec team on your own computer. `git clone https://github.com/priberry-data/markos && cd markos && ./install.sh`
