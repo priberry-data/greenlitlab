@@ -61,8 +61,11 @@ npx greenlitlab <url> --json          # the full result
 npx greenlitlab <url> --fail-on high  # exit 1 if anything this serious is found, for CI
 npx greenlitlab questions             # seven things only you know, with a fix for each gap
 npx greenlitlab scan [folder]         # read your project's files before you deploy
+npx greenlitlab scan . --fail-on high # for CI: see the exit codes below
 npx greenlitlab advisor results.json  # Supabase's Security Advisor, in plain words
 ```
+
+With `--fail-on <level>`, `scan` exits with 1 when it finds anything at that level or above, and with 3 when it couldn't check everything (a file that matters couldn't be read, or too many files). A 3 is never a pass. Otherwise it exits with 0.
 
 The last result for each app is kept in `~/.greenlit/sites/` (grade, finding ids and titles only, never keys) so the next run can show what changed.
 

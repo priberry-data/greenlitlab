@@ -82,12 +82,16 @@ const PLACEHOLDER = /x{4,}|\.\.\.|your[_-]|example|placeholder|dummy|<|\*{3,}|ch
 // case, as Postgres does. Read the captured parts with ident().
 const NAME = String.raw`(?:"(?:[^"]|"")+"|\w+)`;
 const IDENT = String.raw`(?:(${NAME})\s*\.\s*)?(${NAME})`;
-// A name taken from a project's files goes into titles, fix prompts and terminals, so it may carry nothing that moves
-// the cursor, recolours a terminal or hides text (control characters, bidi and zero-width marks), runs of space
-// become one, and it keeps at most 63 characters (Postgres keeps the first 63 bytes of a name, so both sides match).
+// Names are matched exactly as Postgres reads them: a quoted name as written ("orders " and "orders" are two tables),
+// an unquoted one folded to lower case. Only the text shown is cleaned: shown() turns anything that could move the
+// cursor, recolour a terminal or hide text (control characters, bidi and zero-width marks) into "?", so two different
+// names never look the same, and shortens a long name with a hash of the whole so it stays distinct.
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
-const cleanName = (n) => String(n).replace(UNSAFE, " ").replace(/\s+/g, " ").trim().slice(0, 63);
-const ident = (raw) => (raw == null ? null : raw[0] === '"' ? cleanName(raw.slice(1, -1).replace(/""/g, '"')) : raw.toLowerCase());
+const shown = (n) => {
+  const t = String(n).replace(UNSAFE, "?");
+  return t.length > 63 ? `${t.slice(0, 54)}…${crypto.createHash("sha1").update(String(n)).digest("hex").slice(0, 8)}` : t;
+};
+const ident = (raw) => (raw == null ? null : raw[0] === '"' ? raw.slice(1, -1).replace(/""/g, '"') : raw.toLowerCase());
 const schemaOf = (raw) => (raw == null ? "public" : ident(raw));
 // A table name written back into SQL in a fix: quoted when it has to be.
 const sqlName = (n) => (/^[a-z_][a-z0-9_]*$/.test(n) ? n : `"${n.replace(/"/g, '""')}"`);
@@ -699,7 +703,7 @@ export function scanFiles(input, opts = {}) {
         if (arr) {
           // Names in a list: format('%I') keeps their case, a plain || folds it, so both count.
           for (const n of arr[1].matchAll(/'((?:[^']|'')+)'/g)) {
-            const t = cleanName(n[1].replace(/''/g, "'").replace(/^"?public"?\./i, "").replace(/^"(.*)"$/, "$1"));
+            const t = n[1].replace(/''/g, "'").replace(/^"?public"?\./i, "").replace(/^"(.*)"$/, "$1");
             protectedTables.add(t).add(t.toLowerCase());
           }
         } else if (/pg_tables|information_schema\.tables|pg_class|pg_catalog/i.test(o)) for (const t of created.keys()) protectedTables.add(t); // a loop over every table
@@ -746,7 +750,7 @@ export function scanFiles(input, opts = {}) {
         if (valuesAt >= 0 && pubIdx >= 0) {
           for (const tup of o.slice(valuesAt).matchAll(/\(([^()]*)\)/g)) {
             const vals = tup[1].split(",").map((v) => v.trim());
-            const id = cleanName((vals[idIdx] || "").replace(/^'|'$/g, ""));
+            const id = (vals[idIdx] || "").replace(/^'|'$/g, "");
             if (/^(true|'t'|'true')$/i.test(vals[pubIdx] || "")) buckets.set(id, { public: true, where: at(i) });
             else buckets.set(id, { public: false, where: at(i) });
           }
@@ -754,7 +758,7 @@ export function scanFiles(input, opts = {}) {
         continue;
       }
       if ((m = o.match(/^\s*update\s+storage\.buckets\s+set\s+public\s*=\s*(true|false)\b[\s\S]*?\bwhere\s+(?:id|name)\s*=\s*'([^']+)'/i))) {
-        buckets.set(cleanName(m[2]), { public: m[1].toLowerCase() === "true", where: at(i) });
+        buckets.set(m[2], { public: m[1].toLowerCase() === "true", where: at(i) });
         continue;
       }
       // Views and functions that run with their owner's rights.
@@ -800,15 +804,16 @@ export function scanFiles(input, opts = {}) {
       }
       if (!section) continue;
       if (section[0] === "functions" && section[1] && /^\s*verify_jwt\s*=\s*false\b/.test(line)) {
-        const fn = cleanName(section[1]);
+        const rawFn = section[1];
+        const fn = shown(rawFn);
         const where = `${name}:${k + 1}`;
-        const fnDir = path.posix.join(path.posix.dirname(name), "functions", fn);
+        const fnDir = path.posix.join(path.posix.dirname(name), "functions", rawFn);
         if (signsItself(fnDir, CHECKS_USER)) continue;
         if (signsItself(fnDir))
           add({ id: `scan:verify-jwt:${fn}`, severity: "low", where, title: `The function "${fn}" skips the sign-in check and verifies a signature instead`, why: "That is the right setup for a webhook. Greenlit saw a signature check in its code but can't confirm it runs before anything else.", fix: "Make sure the signature check is the first thing the function does.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false and verifies a webhook signature. Confirm the signature check runs before the function reads or changes anything, and that a request with a missing or wrong signature gets a 400. Change nothing unless it doesn't.` });
         else add({ id: `scan:verify-jwt:${fn}`, severity: "high", where, title: `The function "${fn}" skips the sign-in check`, why: "verify_jwt = false means anyone on the internet can call this function. That is right only for webhooks that check a signature themselves.", fix: "Remove verify_jwt = false, or verify a signature inside the function.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false, so anyone can call it. If it is a webhook, make it verify the sender's signature before doing anything. Otherwise remove that setting and make the function check the signed-in user and what they are allowed to do. Show me what you changed.` });
       }
-      if (section[0] === "storage" && section[1] === "buckets" && section[2] && /^\s*public\s*=\s*true\b/.test(line)) buckets.set(cleanName(section[2]), { public: true, where: `${name}:${k + 1}` });
+      if (section[0] === "storage" && section[1] === "buckets" && section[2] && /^\s*public\s*=\s*true\b/.test(line)) buckets.set(section[2], { public: true, where: `${name}:${k + 1}` });
     }
   }
 
@@ -816,9 +821,10 @@ export function scanFiles(input, opts = {}) {
   // A scan that stopped early adds nothing more (add() is closed): a table whose Row Level Security is switched on in
   // a file never read must not be reported open.
   if (usesSupabase || [...created.keys()].length)
-    for (const [table, info] of created) {
-      if (protectedTables.has(table) || !usesSupabase) continue;
-      const maybe = dynamic.has(table);
+    for (const [rawTable, info] of created) {
+      if (protectedTables.has(rawTable) || !usesSupabase) continue;
+      const maybe = dynamic.has(rawTable);
+      const table = shown(rawTable);
       add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL.` });
     }
 
@@ -832,7 +838,7 @@ export function scanFiles(input, opts = {}) {
     const always = parts.some(ALWAYS);
     const anySignedIn = !always && conds.every((c) => disjuncts(c).some((d) => ALWAYS(d) || ANY_SIGNED_IN(d)));
     const meta = conds.some((c) => /user_metadata|raw_user_meta_data/i.test(c));
-    const table = p.schema === "public" ? p.table : `${p.schema}.${p.table}`;
+    const table = shown(p.schema === "public" ? p.table : `${p.schema}.${p.table}`);
     if (meta)
       add({ id: `scan:policy-user-metadata:${table}`, severity: "high", where: p.where, title: `A rule on "${table}" trusts user_metadata, which users can change themselves`, why: "user_metadata is written by the user (supabase.auth.updateUser), so a rule that checks it can be passed by anyone who edits their own metadata. Supabase's own Security Advisor flags this as an error (lint 0015).", fix: "Check app_metadata (set only by the server) or a column in your own table instead.", first: null, prompt: `A Row Level Security policy on "${table}" checks user_metadata, which every user can change for themselves. Rewrite it to use app_metadata (which only the server can set) or a roles column in my own table that users can't write, as a new migration. Show me the SQL and how roles get assigned.` });
     if (!always && !anySignedIn) continue;
@@ -849,7 +855,8 @@ export function scanFiles(input, opts = {}) {
     }
     // Reading a whole table is often meant (products, courses), so those are gathered into one question below.
     if (p.action === "select") {
-      if (!publicReadSeen[who].has(table) && publicReadSeen[who].add(table)) publicRead[who].push({ table, where: p.where, people: Boolean(created.get(p.table)?.people), known: created.has(p.table) });
+      const key = `${p.schema}.${p.table}`;
+      if (!publicReadSeen[who].has(key) && publicReadSeen[who].add(key)) publicRead[who].push({ table, where: p.where, people: Boolean(created.get(p.table)?.people), known: created.has(p.table) });
       continue;
     }
     // Adding rows is right for a contact form, a waitlist or a log. Changing and deleting rarely is.
@@ -864,15 +871,17 @@ export function scanFiles(input, opts = {}) {
     const id = conds.match(/bucket_id\s*=\s*'([^']+)'/i)?.[1];
     if (!id || /auth\.uid|auth\.jwt|storage\.foldername/i.test(conds)) continue;
     if (/authenticated/.test(p.roles) && !/anon|public/.test(p.roles)) continue;
-    if (!buckets.has(cleanName(id))) buckets.set(cleanName(id), { public: true, where: p.where, viaPolicy: true });
+    if (!buckets.has(id)) buckets.set(id, { public: true, where: p.where, viaPolicy: true });
   }
-  for (const [id, b] of buckets) {
+  for (const [rawId, b] of buckets) {
+    const id = shown(rawId);
     if (!b.public) continue;
-    const sensitive = SENSITIVE_BUCKET.test(id);
+    const sensitive = SENSITIVE_BUCKET.test(rawId) || SENSITIVE_BUCKET.test(rawId.replace(UNSAFE, ""));
     add({ id: `scan:public-bucket:${id}`, severity: sensitive ? "critical" : "medium", where: b.where, title: `The storage bucket "${id}" can be read by anyone`, why: `${b.viaPolicy ? "A policy lets everyone read every file in it" : "It is created as a public bucket"}: anyone with a file's address can download it, with no login.${sensitive ? " Its name says it holds documents or IDs. The Tea app leaked 72,000 images, including ID photos, from a bucket like this." : " That is fine for avatars or product photos, and a leak for anything private."}`, fix: "Make the bucket private and hand out short-lived signed URLs to the file's owner.", first: sensitive ? "Check the bucket's access logs: files may already have been downloaded." : null, prompt: `My Supabase storage bucket "${id}" is public, so anyone with a link can download its files. Tell me what it holds. If anything in it is private, write a migration that makes it private (public = false), add a storage.objects policy so users read only files under their own folder, and change the app to use createSignedUrl with a short expiry. Show me the changes.` });
   }
 
-  for (const [view, v] of views) {
+  for (const [rawView, v] of views) {
+    const view = shown(rawView);
     if (v.revoked) continue;
     if (v.auth)
       add({ id: `scan:view-auth-users:${view}`, severity: "critical", where: v.where, title: `The view "${view}" exposes your users' accounts`, why: "It reads from auth.users (emails, phone numbers, sign-in details) and sits in the public schema, where the app's public key can reach it. Supabase's Security Advisor flags this as an error (lint 0002).", fix: "Move the view out of the public schema, or select only harmless columns from your own profiles table.", first: null, prompt: `My view "${view}" in the public schema reads from auth.users, so the app's public key may reach my users' emails and sign-in details. Replace it with a view over my own profiles table that has only the columns the app needs, created with (security_invoker = on), or move it to a private schema. Write it as a new migration and show me the SQL.` });
@@ -881,7 +890,8 @@ export function scanFiles(input, opts = {}) {
     else if (v.materialized)
       add({ id: `scan:matview-exposed:${view}`, severity: "medium", where: v.where, title: `The materialized view "${view}" has no Row Level Security`, why: "Materialized views can't have Row Level Security. If it's in the public schema, the app's public key can read all of it (Supabase lint 0016).", fix: "Move it to a private schema, or revoke select from anon and authenticated.", first: null, prompt: `My materialized view "${view}" is in the public schema, and materialized views can't have Row Level Security. Tell me what it contains. If any of it is private, move it to a private schema or revoke select on it from anon and authenticated, in a new migration.` });
   }
-  for (const [fn, f] of definers) {
+  for (const [rawFn, f] of definers) {
+    const fn = shown(rawFn);
     if (f.revoked) continue;
     add({ id: `scan:definer-function:${fn}`, severity: f.dynamicSql ? "high" : "medium", where: f.where, title: `The function "${fn}" runs with full rights and anyone can call it`, why: `It's SECURITY DEFINER in the public schema, so it skips Row Level Security, and Supabase lets the public key call public functions unless execute is revoked (lint 0028).${f.dynamicSql ? " It also builds SQL from text at run time, so a caller may be able to run any query (lint 0031)." : ""}`, fix: "Revoke execute from anon (and public), or make it SECURITY INVOKER.", first: null, prompt: `My function "${fn}" is SECURITY DEFINER in the public schema, so anyone with the public key can call it and it ignores Row Level Security. Write a new migration that revokes execute on it from public and anon (grant it only to authenticated if needed), sets search_path = '', and makes it check auth.uid() itself${f.dynamicSql ? ". It also runs SQL built from text: rewrite that part without dynamic SQL, or with format('%I', …) and a fixed list of allowed names" : ""}. Show me the SQL.` });
   }
