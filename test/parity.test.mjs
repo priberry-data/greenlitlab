@@ -8,6 +8,11 @@ import path from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { scanFiles, readFolder, codeScan } from "../src/scan.mjs";
+import { READ_RULES } from "../src/scan-files.mjs";
+
+// readFolder's Map with every file read now (it normally reads each one when the scan reaches it).
+const { LAZY } = READ_RULES;
+const loaded = (files) => new Map([...files].map(([k, v]) => [k, v === LAZY ? files[LAZY](k) : v]));
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const url = (p) => pathToFileURL(p).href;
@@ -43,7 +48,7 @@ test("scanFiles: paths use / and contents may be strings or bytes", () => {
   const { files, opts } = readFolder(dir);
   assert.ok([...files.keys()].every((k) => !k.includes("\\")), "no backslash in a path, on Windows too");
   assert.ok(files.has("supabase/migrations/1.sql") && files.has("src/lib/a.ts"));
-  const asText = new Map([...files].map(([k, v]) => [k, v == null ? v : Buffer.from(v).toString("utf8")]));
+  const asText = new Map([...loaded(files)].map(([k, v]) => [k, v == null ? v : Buffer.from(v).toString("utf8")]));
   assert.deepStrictEqual(scanFiles(asText, opts), scanFiles(files, opts));
   assert.deepStrictEqual(scanFiles(files, opts), codeScan(dir));
   fs.rmSync(dir, { recursive: true });

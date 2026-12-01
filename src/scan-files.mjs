@@ -44,7 +44,7 @@ const FUNCTION_FILE = /\.(ts|js|mjs)$/;
 
 // What readFolder needs to read a folder the way scanFiles reads the Map: the same folders skipped, the same text
 // files, the same caps. Not part of the public interface.
-export const READ_RULES = Object.freeze({ SKIP, TEST_DIRS, TEXT, FIRST, MAX_FILES, BIG, LOCKFILE, TRACKED_ENV, BUILT, BUNDLE_FILE, BUNDLE_MAX_FILES, BUNDLE_MAX_BYTES, FUNCTION_FILE });
+export const READ_RULES = Object.freeze({ SKIP, TEST_DIRS, TEXT, FIRST, MAX_FILES, BIG, LOCKFILE, TRACKED_ENV, BUILT, BUNDLE_FILE, BUNDLE_MAX_FILES, BUNDLE_MAX_BYTES, FUNCTION_FILE, LAZY: Symbol.for("greenlitlab.scanFiles.lazy") });
 
 // ---------- Contents in the Map: a string, bytes, or null (the file is there but its content wasn't loaded)
 const UTF8 = typeof TextDecoder === "undefined" ? null : new TextDecoder("utf-8", { ignoreBOM: true });
@@ -78,7 +78,31 @@ const KEY_SHAPES = [
 ];
 const PLACEHOLDER = /x{4,}|\.\.\.|your[_-]|example|placeholder|dummy|<|\*{3,}|changeme|replace/i;
 // A table or policy target the way SQL writes it: orders, public.orders, "public"."orders".
-const IDENT = String.raw`(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?`;
+// A quoted name keeps its case and may hold any character ("my-table", "Orders"); an unquoted one is folded to lower
+// case, as Postgres does. Read the captured parts with ident().
+const NAME = String.raw`(?:"(?:[^"]|"")+"|\w+)`;
+const IDENT = String.raw`(?:(${NAME})\s*\.\s*)?(${NAME})`;
+const ident = (raw) => (raw == null ? null : raw[0] === '"' ? raw.slice(1, -1).replace(/""/g, '"') : raw.toLowerCase());
+const schemaOf = (raw) => (raw == null ? "public" : ident(raw));
+// A table name written back into SQL in a fix: quoted when it has to be.
+const sqlName = (n) => (/^[a-z_][a-z0-9_]*$/.test(n) ? n : `"${n.replace(/"/g, '""')}"`);
+// The statements scanSql reads, built once. Each captures the schema and the name as IDENT does.
+const SQL = {
+  createTable: new RegExp(String.raw`^\s*create\s+(?:(?:global|local)\s+)?(?:temp(?:orary)?\s+|unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?${IDENT}`, "i"),
+  alterRls: new RegExp(String.raw`^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${IDENT}\s+(enable|disable)\s+row\s+level\s+security`, "i"),
+  rename: new RegExp(String.raw`^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${IDENT}\s+rename\s+to\s+(${NAME})`, "i"),
+  identAtStart: new RegExp(`^${IDENT}`),
+  literalRls: new RegExp(String.raw`'\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${IDENT}\s+enable\s+row\s+level\s+security\s*;?\s*'`, "gi"),
+  createPolicy: new RegExp(String.raw`^\s*create\s+policy\s+(${NAME}|"[^"]*")\s+on\s+${IDENT}`, "i"),
+  alterPolicy: new RegExp(String.raw`^\s*alter\s+policy\s+(${NAME}|"[^"]*")\s+on\s+${IDENT}`, "i"),
+  renameTo: new RegExp(String.raw`^\s*rename\s+to\s+(${NAME}|"[^"]*")`, "i"),
+  dropPolicy: new RegExp(String.raw`^\s*drop\s+policy\s+(?:if\s+exists\s+)?(${NAME}|"[^"]*")\s+on\s+${IDENT}`, "i"),
+  createView: new RegExp(String.raw`^\s*create\s+(?:or\s+replace\s+)?(?:materialized\s+)?view\s+(?:if\s+not\s+exists\s+)?${IDENT}`, "i"),
+  alterView: new RegExp(String.raw`^\s*alter\s+view\s+(?:if\s+exists\s+)?${IDENT}\s+set\s*\(([^)]*)\)`, "i"),
+  revokeTable: new RegExp(String.raw`^\s*revoke\s+[\w\s,]*?\bon\s+(?:table\s+)?${IDENT}\s+from\s+([\w\s,]+)`, "i"),
+  revokeFunction: new RegExp(String.raw`^\s*revoke\s+(?:all|execute)[\s\S]*?\bon\s+function\s+${IDENT}[\s\S]*?\bfrom\s+([\w\s,]+)`, "i"),
+  createFunction: new RegExp(String.raw`^\s*create\s+(?:or\s+replace\s+)?function\s+${IDENT}`, "i"),
+};
 // A column name that says the table holds something about a person.
 const PERSONAL_COLUMN = /\b(e_?mail|phone|mobile|password|passwd|address|street|postcode|zip_?code|birth|dob|ssn|national_id|passport|full_name|first_name|last_name|ip_address|salary|iban|card_number|medical|diagnosis)\b/i;
 const SENSITIVE_BUCKET = /(^|[-_])(ids?|identity|identities|kyc|verif\w*|documents?|docs|passports?|licen[cs]es?|selfies?|private|secure|medical|health|invoices?|receipts?|contracts?|statements?|tax|payslips?|resumes?|cvs?|uploads?|attachments?|records?|backups?)([-_]|$)/i;
@@ -91,7 +115,27 @@ const sqlBlank = (sql, strings = true) =>
 const noComments = (sql) => sqlBlank(sql, true);
 const jsNoComments = (t) => t.replace(/("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\/\*[\s\S]*?\*\/|(^|[^:\\])\/\/[^\n]*/g, (m, str, pre) => (str ? m : pre != null ? pre + m.slice(pre.length).replace(/[^\n]/g, " ") : m.replace(/[^\n]/g, " ")));
 const shortHash = (s) => crypto.createHash("sha1").update(s).digest("hex").slice(0, 8);
+// The line a position falls on. lineOf is for one-off lookups; linesOf(text) answers many lookups in the same text
+// (or in a copy with comments blanked, which keeps every newline in place) without rescanning it each time.
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+function linesOf(text) {
+  let starts = null;
+  return (index) => {
+    if (index < 0) return lineOf(text, index);
+    if (!starts) {
+      starts = [];
+      for (let j = text.indexOf("\n"); j >= 0; j = text.indexOf("\n", j + 1)) starts.push(j);
+    }
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (starts[mid] < index) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo + 1; // newlines before index, plus one
+  };
+}
 
 // Splits SQL into statements at semicolons, keeping $tag$ … $tag$ bodies whole. Linear in the file's length.
 function statements(code) {
@@ -246,11 +290,66 @@ function firstFiles(names) {
   return out;
 }
 
+// ---------- What scanFiles accepts
+// readFolder fills its Map with this marker instead of a file's bytes, plus a reader on the Map under the same symbol,
+// so the command line holds one file at a time rather than the whole project. Not part of the public interface.
+const LAZY = Symbol.for("greenlitlab.scanFiles.lazy");
+// The limits a hosted check runs under unless the caller sets its own. readFolder (the command line) sets none.
+// Bytes are counted rather than time because some hosts (a Cloudflare Worker) stop the clock while code runs.
+export const HOSTED_LIMITS = Object.freeze({ maxFindings: 1000, maxBytes: 64 * 1024 * 1024, deadlineMs: 20000 });
+
+// A file's content as the scan uses it: a string, bytes, or null. Anything else is the caller's mistake, reported
+// before the scan starts and naming the file.
+function contentOf(name, v, files) {
+  if (v == null || typeof v === "string" || v instanceof Uint8Array) return v ?? null;
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (v === LAZY && typeof files?.[LAZY] === "function") return v;
+  throw new TypeError(`scanFiles: the content of ${JSON.stringify(name)} must be a string, a Uint8Array, an ArrayBuffer or null, not ${v === null ? "null" : typeof v}`);
+}
+// A path as the scan uses it: "/" only, no leading "./", no control characters. A path that leaves the project
+// (an absolute path, or ".." inside it) is dropped with the reason. Leading "../" is kept: that is how a tracked .env
+// above the project folder is sent (see opts.prefix), and it is never scanned as code.
+function pathOf(raw) {
+  if (typeof raw !== "string") return { reason: "the path isn't a string" };
+  if (raw.includes("\0")) return { reason: "the path holds a NUL character" };
+  let p = raw.replace(/\\/g, "/").replace(/[\u0001-\u001f\u007f]/g, "");
+  if (/^\/|^[A-Za-z]:(\/|$)/.test(p)) return { reason: "an absolute path, outside the project" };
+  const marker = p.endsWith("/");
+  const parts = p.split("/").filter((s) => s && s !== ".");
+  let up = 0;
+  while (parts[up] === "..") up++;
+  if (parts.slice(up).includes("..")) return { reason: "the path climbs out with \"..\"" };
+  if (parts.length === up) return { reason: "an empty path" };
+  p = parts.join("/") + (marker ? "/" : "");
+  return { key: p };
+}
+// The files as one Map with clean paths, plus the paths that were dropped and why.
+function normalise(files) {
+  let entries;
+  if (files instanceof Map) entries = files.entries();
+  else if (files && typeof files === "object" && !Array.isArray(files) && !ArrayBuffer.isView(files)) entries = Object.entries(files);
+  else throw new TypeError("scanFiles: files must be a Map or a plain object of path -> content");
+  const out = new Map();
+  const skipped = [];
+  for (const [raw, v] of entries) {
+    const content = contentOf(raw, v, files);
+    const { key, reason } = pathOf(raw);
+    if (!key) skipped.push({ path: String(raw).replace(/[\u0000-\u001f\u007f]/g, "?"), reason });
+    else if (out.has(key)) skipped.push({ path: key, reason: "the same path as another file" });
+    else out.set(key, content === LAZY ? () => files[LAZY](raw) : content);
+  }
+  return { map: out, skipped };
+}
+const cleanList = (list) => (Array.isArray(list) ? list.map((n) => String(n).replace(/\\/g, "/").replace(/^(\.\/)+/, "")) : list);
+
 // scanFiles(files, opts): the whole scan over files held in memory.
-//   files  a Map of path -> content. Paths are relative to the project folder and always use "/". Content is a
-//          string or bytes (Uint8Array). null means the file exists but its content wasn't loaded (too big, a
-//          lockfile, or a .env file whose values the caller doesn't send). A key ending in "/" marks a folder that
-//          exists with nothing in it worth sending.
+//   files  a Map (or a plain object) of path -> content. Paths are relative to the project folder; "\" is read as
+//          "/" and a leading "./" is dropped. A path that leaves the project (absolute, or with ".." inside it) or
+//          holds a NUL character is not scanned and is listed in the result's skippedPaths. Content is a string,
+//          bytes (Uint8Array or ArrayBuffer), or null: the file exists but its content wasn't loaded (too big, a
+//          lockfile, unreadable, or a .env file whose values the caller doesn't send). A key ending in "/" marks a
+//          folder that exists with nothing in it worth sending. Any other content is a TypeError naming the path.
 //   opts.tracked    the paths git tracks, relative to the top of the repository (what `git ls-files` lists there).
 //                   Without it, committed .env files can't be looked for and the result says gitUnavailable.
 //   opts.prefix     where the project folder sits in the repository ("" when the project is the whole repository).
@@ -259,11 +358,22 @@ function firstFiles(names) {
 //   opts.built      the build output folders to look in (default: dist, build, out and .next/static).
 //   opts.truncated  the caller stopped listing files at a cap, so the result says truncated.
 //   opts.dir        the folder name to put in the result.
+//   opts.maxFindings, opts.maxBytes, opts.deadlineMs   when to stop (defaults: HOSTED_LIMITS; Infinity for none).
+//                   A scan that stops early says so: truncated is true and stopped says which limit was reached,
+//                   so it never reads as a clean result.
 // A tracked .env file sent with no content is reported for review ("scan:env-review", medium), never as a blocker:
 // without its values nobody can tell whether it holds a secret. readFolder always sends the values it can read.
-export function scanFiles(files, opts = {}) {
-  const nested = (opts.nested ?? []).map((n) => String(n).replace(/\/+$/, ""));
+export function scanFiles(input, opts = {}) {
+  const { map: files, skipped: skippedPaths } = normalise(input);
+  const nested = (cleanList(opts.nested) ?? []).map((n) => n.replace(/\/+$/, ""));
+  const tracked = cleanList(opts.tracked);
   const keys = [...files.keys()];
+  // A file's content, read when it's needed (and, from readFolder, dropped again once used).
+  const get = (k) => {
+    const v = files.get(k);
+    if (typeof v !== "function") return v ?? null;
+    return contentOf(k, v(), null);
+  };
   let chosen = keys.filter((k) => picked(k, nested));
   let truncated = Boolean(opts.truncated);
   if (chosen.length > MAX_FILES) {
@@ -274,11 +384,34 @@ export function scanFiles(files, opts = {}) {
   const list = chosen.sort();
   const findings = [];
   const unread = [];
-  const add = (f) => findings.some((x) => x.id === f.id) || findings.push(f);
+  // A path dropped for a NUL character may hide a file that matters: never a clean result over it.
+  for (const s of skippedPaths) if (s.reason.includes("NUL") || s.reason.startsWith("the same path")) if (MATTERS.test(s.path)) unread.push(s.path);
+
+  // When to stop. Checked between files, every few hundred SQL statements, and on every finding.
+  const limit = (v, d) => (typeof v === "number" && v >= 0 ? v : d);
+  const maxFindings = limit(opts.maxFindings, HOSTED_LIMITS.maxFindings);
+  const maxBytes = limit(opts.maxBytes, HOSTED_LIMITS.maxBytes);
+  const deadlineMs = limit(opts.deadlineMs, HOSTED_LIMITS.deadlineMs);
+  const now = typeof opts.now === "function" ? opts.now : Date.now;
+  const started = deadlineMs === Infinity ? 0 : now();
+  let bytes = 0;
+  let stopped = null;
+  const stop = (reason, at) => {
+    stopped ??= { reason, limit: at };
+    return true;
+  };
+  const over = () => stopped != null || (bytes > maxBytes && stop("bytes", maxBytes)) || (deadlineMs !== Infinity && now() - started > deadlineMs && stop("time", deadlineMs));
+  const ids = new Set();
+  const add = (f) => {
+    if (ids.has(f.id) || stopped) return;
+    if (findings.length >= maxFindings) return void stop("findings", maxFindings);
+    ids.add(f.id);
+    findings.push(f);
+  };
   const exists = (p) => files.has(p) || keys.some((k) => k.startsWith(`${p}/`));
   let pkg = {};
   try {
-    if (files.get("package.json") != null) pkg = JSON.parse(textOf(files.get("package.json")));
+    if (get("package.json") != null) pkg = JSON.parse(textOf(get("package.json")));
   } catch {}
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const project = {
@@ -290,8 +423,9 @@ export function scanFiles(files, opts = {}) {
   // Database state across every migration, in order.
   const created = new Map(); // table -> { where, people }
   const protectedTables = new Set();
-  const dynamic = []; // tables created before an EXECUTE … enable row level security we can't read
+  const dynamic = new Set(); // tables created before an EXECUTE … enable row level security we can't read
   const publicRead = { everyone: [], "every signed-in user": [] };
+  const publicReadSeen = { everyone: new Set(), "every signed-in user": new Set() };
   const policies = new Map(); // "schema.table|name" -> { action, roles, using, check, where, table, schema }
   const buckets = new Map(); // bucket id -> { public, where }
   const views = new Map(); // view -> { where, invoker, auth, revoked }
@@ -300,11 +434,17 @@ export function scanFiles(files, opts = {}) {
 
   // A folder of SQL written for MySQL or SQLite: one file with their syntax marks the whole folder.
   const notPgDirs = new Map();
+  let sqlByDir = null;
   const notPostgres = (dir) => {
+    if (!sqlByDir) {
+      sqlByDir = new Map();
+      for (const k of keys) if (k.endsWith(".sql")) sqlByDir.set(path.posix.dirname(k), [...(sqlByDir.get(path.posix.dirname(k)) ?? []), k]);
+    }
     if (!notPgDirs.has(dir)) {
       let hit = false;
-      for (const [k, v] of files) {
-        if (v == null || !k.endsWith(".sql") || path.posix.dirname(k) !== dir) continue;
+      for (const k of sqlByDir.get(dir) ?? []) {
+        const v = get(k);
+        if (v == null) continue;
         if (sizeOf(v) < 4 * 1024 * 1024 && NOT_PG.test(textOf(v))) { hit = true; break; }
       }
       notPgDirs.set(dir, hit);
@@ -313,37 +453,49 @@ export function scanFiles(files, opts = {}) {
   };
   // Whether a function's own code (every .ts, .js and .mjs file in its folder, outside node_modules) matches.
   const signsItself = (dir, re = SIGNATURE) => {
-    for (const [k, v] of files) {
-      if (v == null || !k.startsWith(`${dir}/`) || !FUNCTION_FILE.test(k)) continue;
+    for (const k of keys) {
+      if (!k.startsWith(`${dir}/`) || !FUNCTION_FILE.test(k)) continue;
       if (k.slice(dir.length + 1).split("/").slice(0, -1).includes("node_modules")) continue;
-      if (re.test(jsNoComments(textOf(v)))) return true;
+      const v = get(k);
+      if (v != null && re.test(jsNoComments(textOf(v)))) return true;
     }
     return false;
   };
 
   for (const name of list) {
+    if (over()) break;
     if (/\.(test|spec)\.[a-z]+$/i.test(name)) continue;
     if (TEST_FILE.test(name)) continue;
     // Examples, fixtures and tests aren't the app people use: security tools plant leaks there on purpose.
     // Only a key with a real key's shape still counts there, since a real one works wherever it is written.
     const sample = SAMPLE_PATH.test(name);
     if (LOCKFILE.test(name)) continue;
-    const raw = files.get(name);
+    const raw = get(name);
     if (raw == null || (sizeOf(raw) > BIG && !(name.endsWith(".sql") && sizeOf(raw) < 16 * BIG))) {
       if (MATTERS.test(name)) unread.push(name);
       continue;
     }
+    bytes += sizeOf(raw);
     const text = textOf(raw);
     if (text.includes("\0")) continue;
     if (!usesSupabase && /@supabase\/(supabase-js|ssr|auth-helpers)/.test(text)) usesSupabase = true;
     if (!project.gemini && /generativelanguage\.googleapis\.com|GoogleGenerativeAI|@google\/genai/.test(text)) project.gemini = true;
     const isEnv = /(^|\/)(\.env[^/]*|\.dev\.vars)$/.test(name);
+    const lineAt = linesOf(text); // text and code below keep the same newlines
 
     // Names only: a secret behind a public prefix is copied into the code every visitor downloads.
-    for (const m of sample ? [] : [...text.matchAll(SECRET_NAME), ...text.matchAll(PAID_KEY_NAME)]) {
-      if (isEnv && !new RegExp(`^\\s*(?:export\\s+)?${m[1]}\\s*=`, "m").test(text)) continue;
-      if (!isEnv && inComment(text, m.index)) continue;
-      add({ id: `scan:public-secret:${m[1]}`, severity: "critical", where: `${name}:${lineOf(text, m.index)}`, title: `The secret ${m[1]} is named so it ships to the browser`, why: "Anything whose name starts with a public prefix (VITE_, NEXT_PUBLIC_ and the like) is copied into the JavaScript every visitor downloads. A secret there is public.", fix: "Rename it without the public prefix and use it only in backend code.", first: "Treat this key as leaked if the app has ever been deployed with it: revoke it and make a new one.", prompt: `My project has a secret named ${m[1]}. The public prefix means it is built into the frontend, where anyone can read it. Rename it without the prefix, move every use of it into backend code (an edge function or server route) that checks the user is signed in, and confirm it no longer appears anywhere in the frontend build. List the files you changed.` });
+    if (!sample) {
+      // In a .env file, only a name the file sets (NAME=…, at the start of a line) counts.
+      const defined = isEnv ? new Set(Array.from(text.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/gm), (d) => d[1])) : null;
+      for (const re of [SECRET_NAME, PAID_KEY_NAME]) {
+        for (const m of text.matchAll(re)) {
+          if (stopped) break;
+          if (isEnv && !defined.has(m[1])) continue;
+          if (!isEnv && inComment(text, m.index)) continue;
+          if (ids.has(`scan:public-secret:${m[1]}`)) continue;
+          add({ id: `scan:public-secret:${m[1]}`, severity: "critical", where: `${name}:${lineAt(m.index)}`, title: `The secret ${m[1]} is named so it ships to the browser`, why: "Anything whose name starts with a public prefix (VITE_, NEXT_PUBLIC_ and the like) is copied into the JavaScript every visitor downloads. A secret there is public.", fix: "Rename it without the public prefix and use it only in backend code.", first: "Treat this key as leaked if the app has ever been deployed with it: revoke it and make a new one.", prompt: `My project has a secret named ${m[1]}. The public prefix means it is built into the frontend, where anyone can read it. Rename it without the prefix, move every use of it into backend code (an edge function or server route) that checks the user is signed in, and confirm it no longer appears anywhere in the frontend build. List the files you changed.` });
+        }
+      }
     }
     if (isEnv) continue;
     if (sample && (/\.(rules|sql)$/.test(name) || /(^|\/)(database\.rules\.json|supabase\/config\.toml)$/.test(name))) continue;
@@ -376,7 +528,7 @@ export function scanFiles(files, opts = {}) {
       for (const [kind, re] of KEY_SHAPES) {
         for (const m of code.matchAll(re)) {
           if (PLACEHOLDER.test(m[0].slice(6)) || /^(.)\1+$/.test(m[0].slice(-12))) continue;
-          const line = lineOf(code, m.index);
+          const line = lineAt(m.index);
           add({ id: `scan:key-in-code:${name}:${shortHash(kind)}`, severity: client ? "critical" : "high", where: `${name}:${line}`, title: `${kind[0].toUpperCase()}${kind.slice(1)} is written into ${client ? "code that ships to the browser" : "the code"}`, why: client ? "Anyone who opens the app can read it from the JavaScript they download." : "Everyone with access to the code, now or later, has this key. If the repository is ever public, so does the world.", fix: "Move it into a server-side secret and read it from there.", first: "Revoke this key and make a new one: it has been copied wherever this code has been.", prompt: `${name} line ${line} contains ${kind} written directly in the code. Don't show me the value. Move it into a server-side secret (an environment variable that never reaches the browser, or your platform's secret store), read it only in backend code, and remove it from this file. Then remind me to revoke the old key and make a new one.` });
           break;
         }
@@ -389,20 +541,20 @@ export function scanFiles(files, opts = {}) {
           role = JSON.parse(fromBase64url(m[1])).role;
         } catch {}
         if (role !== "service_role") continue;
-        const line = lineOf(code, m.index);
+        const line = lineAt(m.index);
         add({ id: `scan:service-role-literal:${name}`, severity: client ? "critical" : "high", where: `${name}:${line}`, title: `The Supabase service_role key is written into ${client ? "code that ships to the browser" : "the code"}`, why: "The service_role key skips every Row Level Security rule: whoever has it can read, change and delete every row in the database.", fix: "Use the anon (publishable) key in the app, and keep service_role only in server-side secrets.", first: "Rotate the service_role key in Supabase (Settings → API) now.", prompt: `${name} line ${line} contains my Supabase service_role key written into the code. Don't show me the value. Replace it with the anon (publishable) key if this code runs in the browser, or read it from a server-side secret if it runs on a server. Then tell me how to rotate the service_role key in the Supabase dashboard.` });
       }
       // Google keys (AIza…) became Gemini keys on projects with the Generative Language API on.
-      for (const m of code.matchAll(/\bAIza[0-9A-Za-z_-]{35}\b/g)) keyFiles.push({ name, line: lineOf(code, m.index), client });
+      for (const m of code.matchAll(/\bAIza[0-9A-Za-z_-]{35}\b/g)) keyFiles.push({ name, line: lineAt(m.index), client });
     }
     // The service_role key used in browser code, by name.
     const SR_USE = /\benv(?:\.|\[\s*["'])[A-Z0-9_]*SERVICE_ROLE[A-Z0-9_]*|\b[A-Z0-9_]*SERVICE_ROLE_KEY\b(?!["'`]\s*[,\]])/;
     if (client && SR_USE.test(code) && /\bcreateClient\s*\(/.test(code))
-      add({ id: `scan:service-role-client:${name}`, severity: "critical", where: `${name}:${lineOf(code, code.search(SR_USE))}`, title: "Browser code uses the Supabase service_role key", why: "This file runs in the visitor's browser and builds a Supabase client with the service_role key, which skips every Row Level Security rule. Anyone can take it from the page.", fix: "Use the anon key here and move anything that needs service_role into an edge function.", first: "If this has been deployed, rotate the service_role key.", prompt: `${name} runs in the browser and uses my Supabase service_role key. Change it to use the anon (publishable) key, move anything that really needs service_role into a Supabase edge function or server route that checks the signed-in user, and confirm the service_role key appears nowhere in the frontend build.` });
+      add({ id: `scan:service-role-client:${name}`, severity: "critical", where: `${name}:${lineAt(code.search(SR_USE))}`, title: "Browser code uses the Supabase service_role key", why: "This file runs in the visitor's browser and builds a Supabase client with the service_role key, which skips every Row Level Security rule. Anyone can take it from the page.", fix: "Use the anon key here and move anything that needs service_role into an edge function.", first: "If this has been deployed, rotate the service_role key.", prompt: `${name} runs in the browser and uses my Supabase service_role key. Change it to use the anon (publishable) key, move anything that really needs service_role into a Supabase edge function or server route that checks the signed-in user, and confirm the service_role key appears nowhere in the frontend build.` });
     // An AI SDK told to run in the browser ships its key to every visitor.
     // Bring-your-own-key apps (the visitor types their own key) are fine: flag only a key from the build env or written in.
     if (/[{,]\s*dangerouslyAllowBrowser\s*:\s*true/.test(code) && (/\b(import\.meta\.env|process\.env|Deno\.env)\b/.test(code) || /\bapiKey\s*:\s*["'`]((sk-|sk_|gsk_|xai-|pplx-|AIza)[A-Za-z0-9_-]{16,}|[A-Za-z0-9]{32,})["'`]/.test(code)))
-      add({ id: `scan:ai-in-browser:${name}`, severity: "high", where: `${name}:${lineOf(code, code.search(/dangerouslyAllowBrowser/))}`, title: "An AI SDK is set to run in the browser", why: "dangerouslyAllowBrowser: true means the AI provider's key is in the page. Anyone can copy it and run up your bill, as happened to thousands of sites with exposed ChatGPT keys.", fix: "Call the AI provider from a server route or edge function and keep the key there.", first: "Revoke the key this code uses and make a new one.", prompt: `${name} calls an AI provider from the browser with dangerouslyAllowBrowser: true, so the API key ships to every visitor. Move the call into a server route or edge function that checks the user is signed in and limits how often they can call it, keep the key in a server-side secret, and remove dangerouslyAllowBrowser. Show me the change.` });
+      add({ id: `scan:ai-in-browser:${name}`, severity: "high", where: `${name}:${lineAt(code.search(/dangerouslyAllowBrowser/))}`, title: "An AI SDK is set to run in the browser", why: "dangerouslyAllowBrowser: true means the AI provider's key is in the page. Anyone can copy it and run up your bill, as happened to thousands of sites with exposed ChatGPT keys.", fix: "Call the AI provider from a server route or edge function and keep the key there.", first: "Revoke the key this code uses and make a new one.", prompt: `${name} calls an AI provider from the browser with dangerouslyAllowBrowser: true, so the API key ships to every visitor. Move the call into a server route or edge function that checks the user is signed in and limits how often they can call it, keep the key in a server-side secret, and remove dangerouslyAllowBrowser. Show me the change.` });
 
     // A login or session secret written into the code: anyone with the code can sign in as anyone.
     if (!/\.(md|html)$/.test(name)) {
@@ -426,7 +578,7 @@ export function scanFiles(files, opts = {}) {
         // A list of names, like ['publishableKey', 'secretKey', 'webhookSecret'], or a name held as a value
         // ({ "env": "APP_SECRET", "bytes": 32 }) is not a secret.
         if (/["'`]$/.test(code.slice(0, m.index)) && /[[,:]\s*["'`]$/.test(code.slice(Math.max(0, m.index - 40), m.index))) continue;
-        const line = lineOf(code, m.index);
+        const line = lineAt(m.index);
         // process.env.JWT_SECRET || "dev-secret", os.getenv("SECRET_KEY", "dev"): the literal is used only when
         // the variable is missing. Still a blocker (that is how the Invicti admin takeover worked), named for what it is.
         const fallback = /\|\||\?\?|\bor\b/.test(m[0]) || /^(?:environ\.get|getenv)\(/.test(m[0]) || (/,/.test(m[0]) && /(getenv|environ\.get|env\.get|Deno\.env\.get|config\.get)\s*\(\s*["'`]?$/.test(code.slice(Math.max(0, m.index - 80), m.index)));
@@ -461,46 +613,49 @@ export function scanFiles(files, opts = {}) {
   function scanSql(name, text) {
     const code = noComments(text); // strings blanked: for structure
     const orig = sqlBlank(text, false); // comments blanked, strings kept: for names and conditions
-    const at = (i) => `${name}:${lineOf(code, i)}`;
-    const pkey = (schema, table, pol) => `${(schema || "public").toLowerCase()}.${table.toLowerCase()}|${pol.replace(/"/g, "").toLowerCase()}`;
+    const lineAt = linesOf(code);
+    const at = (i) => `${name}:${lineAt(i)}`;
+    const pkey = (schema, table, pol) => `${schemaOf(schema)}.${ident(table)}|${ident(pol)}`;
+    let count = 0;
     for (const st of statements(code)) {
+      if (++count % 256 === 0 && over()) return;
       const s = st.text;
       const o = orig.slice(st.index, st.index + s.length);
       const lead = s.length - s.trimStart().length;
       const i = st.index + lead;
-      const head = s.trimStart().slice(0, 200).toLowerCase().replace(/\s+/g, " ");
       let m;
-      if ((m = s.match(new RegExp(String.raw`^\s*create\s+(?:(?:global|local)\s+)?(?:temp(?:orary)?\s+|unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?${IDENT}`, "i")))) {
-        if ((m[1] || "public").toLowerCase() !== "public" || /\btemp/i.test(m[0])) continue;
-        const table = m[2].toLowerCase();
+      if ((m = s.match(SQL.createTable))) {
+        if (schemaOf(m[1]) !== "public" || /\btemp/i.test(m[0])) continue;
+        const table = ident(m[2]);
         if (!created.has(table) || created.get(table).dropped) {
           protectedTables.delete(table);
           created.set(table, { where: at(i), people: PERSONAL_COLUMN.test(s) });
         }
         continue;
       }
-      if ((m = s.match(new RegExp(String.raw`^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${IDENT}\s+(enable|disable)\s+row\s+level\s+security`, "i")))) {
-        if ((m[1] || "public").toLowerCase() !== "public") continue;
-        if (m[3].toLowerCase() === "enable") protectedTables.add(m[2].toLowerCase());
-        else protectedTables.delete(m[2].toLowerCase());
+      if ((m = s.match(SQL.alterRls))) {
+        if (schemaOf(m[1]) !== "public") continue;
+        if (m[3].toLowerCase() === "enable") protectedTables.add(ident(m[2]));
+        else protectedTables.delete(ident(m[2]));
         continue;
       }
-      if ((m = s.match(new RegExp(String.raw`^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${IDENT}\s+rename\s+to\s+"?(\w+)"?`, "i")))) {
-        const [from, to] = [m[2].toLowerCase(), m[3].toLowerCase()];
+      if ((m = s.match(SQL.rename))) {
+        const [from, to] = [ident(m[2]), ident(m[3])];
         if (created.has(from)) created.set(to, created.get(from)), created.delete(from);
         if (protectedTables.delete(from)) protectedTables.add(to);
         continue;
       }
       if (/^\s*drop\s+table\b/i.test(s)) {
         for (const t of s.replace(/^\s*drop\s+table\s+(?:if\s+exists\s+)?/i, "").replace(/\b(cascade|restrict)\b/gi, "").split(",")) {
-          const mm = t.trim().match(new RegExp(`^${IDENT}`));
+          const mm = t.trim().match(SQL.identAtStart);
           if (!mm) continue;
-          const table = mm[2].toLowerCase();
-          if ((mm[1] || "public").toLowerCase() === "public") {
+          const table = ident(mm[2]);
+          const schema = schemaOf(mm[1]);
+          if (schema === "public") {
             created.delete(table);
             protectedTables.delete(table);
           }
-          for (const k of [...policies.keys()]) if (k.startsWith(`${(mm[1] || "public").toLowerCase()}.${table}|`)) policies.delete(k);
+          for (const k of [...policies.keys()]) if (k.startsWith(`${schema}.${table}|`)) policies.delete(k);
         }
         if (/(^|\/)migrations\//.test(name))
           add({ id: `scan:destructive:${name}`, severity: "low", where: at(i), title: "A migration deletes data", why: `It contains "${s.trim().slice(0, 60)}". Run against the live database, that data is gone unless you have a backup.`, fix: "Make sure a backup exists before this runs on the live database.", first: null, prompt: `My migration ${name} contains a statement that deletes data (drop table). Tell me exactly what would be lost if it runs on the live database, whether that is intended, and how to back up that data first. Change nothing.` });
@@ -514,30 +669,34 @@ export function scanFiles(files, opts = {}) {
       // Only an anonymous DO block runs here; a function that does the same may never be called.
       if (/^\s*do\b/i.test(o) && /\bexecute\b/i.test(o) && /enable\s+row\s+level\s+security/i.test(o)) {
         const arr = o.match(/foreach\s+\w+\s+in\s+array\s+(?:array\s*)?\[([^\]]*)\]/i);
-        if (arr) for (const n of arr[1].matchAll(/'([\w.]+)'/g)) protectedTables.add(n[1].replace(/^public\./i, "").toLowerCase());
-        else if (/pg_tables|information_schema\.tables|pg_class|pg_catalog/i.test(o)) for (const t of created.keys()) protectedTables.add(t); // a loop over every table
+        if (arr) {
+          // Names in a list: format('%I') keeps their case, a plain || folds it, so both count.
+          for (const n of arr[1].matchAll(/'((?:[^']|'')+)'/g)) {
+            const t = n[1].replace(/''/g, "'").replace(/^"?public"?\./i, "").replace(/^"(.*)"$/, "$1");
+            protectedTables.add(t).add(t.toLowerCase());
+          }
+        } else if (/pg_tables|information_schema\.tables|pg_class|pg_catalog/i.test(o)) for (const t of created.keys()) protectedTables.add(t); // a loop over every table
         else {
           // A fixed statement in quotes names its table; one built from pieces (%I, ||, a variable) can't be read.
-          const literal = [...o.matchAll(/'\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(?:"?public"?\s*\.\s*)?"?(\w+)"?\s+enable\s+row\s+level\s+security\s*;?\s*'/gi)];
-          for (const l of literal) protectedTables.add(l[1].toLowerCase());
-          if (/%I|%s|\|\||execute\s+(?!')\w/i.test(o)) for (const t of created.keys()) if (!protectedTables.has(t)) dynamic.push(t);
+          for (const l of o.matchAll(SQL.literalRls)) if (schemaOf(l[1]) === "public") protectedTables.add(ident(l[2]));
+          if (/%I|%s|\|\||execute\s+(?!')\w/i.test(o)) for (const t of created.keys()) if (!protectedTables.has(t)) dynamic.add(t);
         }
         continue;
       }
       // Policies.
-      if ((m = s.match(new RegExp(String.raw`^\s*create\s+policy\s+("[^"]*"|\w+)\s+on\s+${IDENT}`, "i")))) {
+      if ((m = s.match(SQL.createPolicy))) {
         const rest = o.slice(m[0].length);
         if (/\bas\s+restrictive\b/i.test(rest)) continue; // narrows access, opens nothing
         const roles = (rest.match(/\bto\s+([\w\s,"]+?)(?=\s+(?:using|with)\b|\s*$)/i) || [, "public"])[1].toLowerCase();
         const action = (rest.match(/\bfor\s+(select|insert|update|delete|all)\b/i) || [, "all"])[1].toLowerCase();
-        policies.set(pkey(m[2], m[3], m[1]), { schema: (m[2] || "public").toLowerCase(), table: m[3].toLowerCase(), roles, action, using: clause(rest, "using"), check: clause(rest, "with\\s+check"), where: at(i) });
+        policies.set(pkey(m[2], m[3], m[1]), { schema: schemaOf(m[2]), table: ident(m[3]), roles, action, using: clause(rest, "using"), check: clause(rest, "with\\s+check"), where: at(i) });
         continue;
       }
-      if ((m = s.match(new RegExp(String.raw`^\s*alter\s+policy\s+("[^"]*"|\w+)\s+on\s+${IDENT}`, "i")))) {
+      if ((m = s.match(SQL.alterPolicy))) {
         const key = pkey(m[2], m[3], m[1]);
         const p = policies.get(key);
         const rest = o.slice(m[0].length);
-        const ren = rest.match(/^\s*rename\s+to\s+("[^"]*"|\w+)/i);
+        const ren = rest.match(SQL.renameTo);
         if (ren) {
           if (p) policies.set(pkey(m[2], m[3], ren[1]), p), policies.delete(key);
           continue;
@@ -547,7 +706,7 @@ export function scanFiles(files, opts = {}) {
         policies.set(key, { ...p, roles: roles ? roles[1].toLowerCase() : p.roles, using: clause(rest, "using") ?? p.using, check: clause(rest, "with\\s+check") ?? p.check, where: at(i) });
         continue;
       }
-      if ((m = s.match(new RegExp(String.raw`^\s*drop\s+policy\s+(?:if\s+exists\s+)?("[^"]*"|\w+)\s+on\s+${IDENT}`, "i")))) {
+      if ((m = s.match(SQL.dropPolicy))) {
         policies.delete(pkey(m[2], m[3], m[1]));
         continue;
       }
@@ -572,34 +731,32 @@ export function scanFiles(files, opts = {}) {
         continue;
       }
       // Views and functions that run with their owner's rights.
-      if ((m = s.match(new RegExp(String.raw`^\s*create\s+(?:or\s+replace\s+)?(?:materialized\s+)?view\s+(?:if\s+not\s+exists\s+)?${IDENT}`, "i")))) {
-        if ((m[1] || "public").toLowerCase() !== "public") continue;
-        const view = m[2].toLowerCase();
-        views.set(view, { where: at(i), invoker: INVOKER.test(s), auth: /\bauth\s*\.\s*users\b/i.test(s), materialized: /materialized/i.test(m[0]), revoked: false });
+      if ((m = s.match(SQL.createView))) {
+        if (schemaOf(m[1]) !== "public") continue;
+        views.set(ident(m[2]), { where: at(i), invoker: INVOKER.test(s), auth: /\bauth\s*\.\s*users\b/i.test(s), materialized: /materialized/i.test(m[0]), revoked: false });
         continue;
       }
-      if ((m = s.match(new RegExp(String.raw`^\s*alter\s+view\s+(?:if\s+exists\s+)?${IDENT}\s+set\s*\(([^)]*)\)`, "i")))) {
-        const v = views.get(m[2].toLowerCase());
+      if ((m = s.match(SQL.alterView))) {
+        const v = schemaOf(m[1]) === "public" ? views.get(ident(m[2])) : null;
         if (v && INVOKER.test(m[3])) v.invoker = true;
         continue;
       }
-      if ((m = s.match(/^\s*revoke\s+[\w\s,]*?\bon\s+(?:table\s+)?(?:"?public"?\s*\.\s*)?"?(\w+)"?\s+from\s+([\w\s,]+)/i))) {
-        const v = views.get(m[1].toLowerCase());
-        if (v && /anon|public/i.test(m[2])) v.revoked = true;
+      if ((m = s.match(SQL.revokeTable))) {
+        const v = schemaOf(m[1]) === "public" ? views.get(ident(m[2])) : null;
+        if (v && /anon|public/i.test(m[3])) v.revoked = true;
       }
-      if ((m = s.match(/^\s*revoke\s+(?:all|execute)[\s\S]*?\bon\s+function\s+(?:"?public"?\s*\.\s*)?"?(\w+)"?[\s\S]*?\bfrom\s+([\w\s,]+)/i))) {
-        const f = definers.get(m[1].toLowerCase());
-        if (f && /anon|public/i.test(m[2])) f.revoked = true;
+      if ((m = s.match(SQL.revokeFunction))) {
+        const f = schemaOf(m[1]) === "public" ? definers.get(ident(m[2])) : null;
+        if (f && /anon|public/i.test(m[3])) f.revoked = true;
         continue;
       }
-      if ((m = s.match(new RegExp(String.raw`^\s*create\s+(?:or\s+replace\s+)?function\s+${IDENT}`, "i")))) {
-        if ((m[1] || "public").toLowerCase() !== "public") continue;
+      if ((m = s.match(SQL.createFunction))) {
+        if (schemaOf(m[1]) !== "public") continue;
         if (!/\bsecurity\s+definer\b/i.test(s)) continue;
         if (/\breturns\s+trigger\b/i.test(s)) continue; // triggers can't be called through the API
-        definers.set(m[2].toLowerCase(), { where: at(i), dynamicSql: /\bexecute\s+(?:format\s*\(|'|\w+\s*\|\||\w+\s*;)/i.test(o) || /\bexecute\s+\w+/i.test(o.replace(/\bexecute\s+(procedure|function)\b/gi, "")), revoked: false });
+        definers.set(ident(m[2]), { where: at(i), dynamicSql: /\bexecute\s+(?:format\s*\(|'|\w+\s*\|\||\w+\s*;)/i.test(o) || /\bexecute\s+\w+/i.test(o.replace(/\bexecute\s+(procedure|function)\b/gi, "")), revoked: false });
         continue;
       }
-      void head;
     }
   }
 
@@ -629,11 +786,13 @@ export function scanFiles(files, opts = {}) {
   }
 
   // ---------- after every file: what's still open
+  // A scan that stopped early adds nothing more (add() is closed): a table whose Row Level Security is switched on in
+  // a file never read must not be reported open.
   if (usesSupabase || [...created.keys()].length)
     for (const [table, info] of created) {
       if (protectedTables.has(table) || !usesSupabase) continue;
-      const maybe = dynamic.includes(table);
-      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)`, fix: `Add: alter table public.${table} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL.` });
+      const maybe = dynamic.has(table);
+      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL.` });
     }
 
   for (const p of policies.values()) {
@@ -663,7 +822,7 @@ export function scanFiles(files, opts = {}) {
     }
     // Reading a whole table is often meant (products, courses), so those are gathered into one question below.
     if (p.action === "select") {
-      if (!publicRead[who].some((t) => t.table === table)) publicRead[who].push({ table, where: p.where, people: Boolean(created.get(p.table)?.people), known: created.has(p.table) });
+      if (!publicReadSeen[who].has(table) && publicReadSeen[who].add(table)) publicRead[who].push({ table, where: p.where, people: Boolean(created.get(p.table)?.people), known: created.has(p.table) });
       continue;
     }
     // Adding rows is right for a contact form, a waitlist or a log. Changing and deleting rarely is.
@@ -691,7 +850,7 @@ export function scanFiles(files, opts = {}) {
     if (v.auth)
       add({ id: `scan:view-auth-users:${view}`, severity: "critical", where: v.where, title: `The view "${view}" exposes your users' accounts`, why: "It reads from auth.users (emails, phone numbers, sign-in details) and sits in the public schema, where the app's public key can reach it. Supabase's Security Advisor flags this as an error (lint 0002).", fix: "Move the view out of the public schema, or select only harmless columns from your own profiles table.", first: null, prompt: `My view "${view}" in the public schema reads from auth.users, so the app's public key may reach my users' emails and sign-in details. Replace it with a view over my own profiles table that has only the columns the app needs, created with (security_invoker = on), or move it to a private schema. Write it as a new migration and show me the SQL.` });
     else if (!v.invoker && !v.materialized)
-      add({ id: `scan:view-definer:${view}`, severity: "high", where: v.where, title: `The view "${view}" skips Row Level Security`, why: "Views run with their creator's rights unless they're created with security_invoker = on, so this view returns rows the user's own rules would hide. Supabase's Security Advisor flags this as an error (lint 0010).", fix: "Recreate it with (security_invoker = on), or revoke access from anon and authenticated.", first: null, prompt: `My view "${view}" isn't created with security_invoker = on, so it ignores the Row Level Security on the tables it reads. Write a new migration: alter view public.${view} set (security_invoker = on); then check the app still works for a signed-in user and tell me if any rule needs changing.` });
+      add({ id: `scan:view-definer:${view}`, severity: "high", where: v.where, title: `The view "${view}" skips Row Level Security`, why: "Views run with their creator's rights unless they're created with security_invoker = on, so this view returns rows the user's own rules would hide. Supabase's Security Advisor flags this as an error (lint 0010).", fix: "Recreate it with (security_invoker = on), or revoke access from anon and authenticated.", first: null, prompt: `My view "${view}" isn't created with security_invoker = on, so it ignores the Row Level Security on the tables it reads. Write a new migration: alter view public.${sqlName(view)} set (security_invoker = on); then check the app still works for a signed-in user and tell me if any rule needs changing.` });
     else if (v.materialized)
       add({ id: `scan:matview-exposed:${view}`, severity: "medium", where: v.where, title: `The materialized view "${view}" has no Row Level Security`, why: "Materialized views can't have Row Level Security. If it's in the public schema, the app's public key can read all of it (Supabase lint 0016).", fix: "Move it to a private schema, or revoke select from anon and authenticated.", first: null, prompt: `My materialized view "${view}" is in the public schema, and materialized views can't have Row Level Security. Tell me what it contains. If any of it is private, move it to a private schema or revoke select on it from anon and authenticated, in a new migration.` });
   }
@@ -707,7 +866,7 @@ export function scanFiles(files, opts = {}) {
   }
 
   // From the top of the repository: a .env committed above the folder being checked still ships with it.
-  const gitUnavailable = !Array.isArray(opts.tracked);
+  const gitUnavailable = !Array.isArray(tracked);
   if (!gitUnavailable) {
     const prefix = `/${String(opts.prefix ?? "").replace(/^\/+|\/+$/g, "")}`;
     const notSent = [];
@@ -715,9 +874,9 @@ export function scanFiles(files, opts = {}) {
     // Lovable and others commit a .env that holds only browser-safe values (the Supabase URL and
     // publishable key). That is not a leak, so flag a tracked .env only when it holds a filled-in
     // value whose name says it is secret. Values are read to see whether they are empty, never shown.
-    for (const env of opts.tracked.filter(TRACKED_ENV)) {
+    for (const env of tracked.filter(TRACKED_ENV)) {
       const shown = path.posix.relative(prefix, `/${env}`) || env;
-      const raw = files.get(shown);
+      const raw = get(shown);
       if (raw == null) {
         notSent.push({ env, shown });
         continue;
@@ -769,15 +928,18 @@ export function scanFiles(files, opts = {}) {
           continue;
         }
         if (!BUNDLE_FILE.test(entry)) continue;
-        const raw = files.get(v);
+        if (over()) break;
+        const raw = get(v);
         if (raw == null || sizeOf(raw) > BUNDLE_MAX_BYTES) continue;
+        bytes += sizeOf(raw);
         const text = textOf(raw);
+        const lineAt = linesOf(text);
         read++;
         const name = v;
         for (const [kind, re] of KEY_SHAPES) {
           for (const m of text.matchAll(re)) {
             if (PLACEHOLDER.test(m[0].slice(6)) || /^(.)\1+$/.test(m[0].slice(-12))) continue;
-            add({ id: `scan:key-in-bundle:${out}:${shortHash(kind)}`, severity: "critical", where: `${name}:${lineOf(text, m.index)}`, title: `${kind[0].toUpperCase()}${kind.slice(1)} is in the built app that ships to visitors`, why: `The ${out}/ folder is what gets deployed, and anyone who opens the app can read this key from its JavaScript. The source may only name it (a VITE_ or NEXT_PUBLIC_ variable is swapped for its value when the app is built), so the key can be missing from the code and still be public.`, fix: "Move the call that needs this key into a server function, read the key there from a secret, and rebuild.", first: "Rotate this key now: if the app was ever deployed with it, it is already public.", prompt: `My built app in ${out}/ contains ${kind}. Don't show me the value. First tell me where to rotate it. Then find which environment variable puts it into the browser build (a VITE_ or NEXT_PUBLIC_ prefix, or a define in the build config), move the code that uses it into a server function or Supabase edge function that reads it from a secret, rebuild, and confirm the key no longer appears anywhere in ${out}/.` });
+            add({ id: `scan:key-in-bundle:${out}:${shortHash(kind)}`, severity: "critical", where: `${name}:${lineAt(m.index)}`, title: `${kind[0].toUpperCase()}${kind.slice(1)} is in the built app that ships to visitors`, why: `The ${out}/ folder is what gets deployed, and anyone who opens the app can read this key from its JavaScript. The source may only name it (a VITE_ or NEXT_PUBLIC_ variable is swapped for its value when the app is built), so the key can be missing from the code and still be public.`, fix: "Move the call that needs this key into a server function, read the key there from a secret, and rebuild.", first: "Rotate this key now: if the app was ever deployed with it, it is already public.", prompt: `My built app in ${out}/ contains ${kind}. Don't show me the value. First tell me where to rotate it. Then find which environment variable puts it into the browser build (a VITE_ or NEXT_PUBLIC_ prefix, or a define in the build config), move the code that uses it into a server function or Supabase edge function that reads it from a secret, rebuild, and confirm the key no longer appears anywhere in ${out}/.` });
             break;
           }
         }
@@ -787,7 +949,7 @@ export function scanFiles(files, opts = {}) {
             role = JSON.parse(fromBase64url(m[1])).role;
           } catch {}
           if (role !== "service_role") continue;
-          add({ id: `scan:service-role-in-bundle:${out}`, severity: "critical", where: `${name}:${lineOf(text, m.index)}`, title: "The Supabase service_role key is in the built app that ships to visitors", why: "The service_role key skips every Row Level Security rule. It's in the deployed JavaScript, so anyone can read, change or delete everything in the database.", fix: "Use the publishable (anon) key in the browser and move admin work into an edge function that checks who's calling.", first: "Rotate the service_role key in the Supabase dashboard now, before anything else.", prompt: `My built app in ${out}/ contains my Supabase service_role key. Don't show me the value. First tell me how to rotate it in the Supabase dashboard. Then find what puts it into the browser build, replace it with the publishable key, move anything that needs admin rights into an edge function that checks the signed-in user, rebuild, and confirm the key no longer appears in ${out}/.` });
+          add({ id: `scan:service-role-in-bundle:${out}`, severity: "critical", where: `${name}:${lineAt(m.index)}`, title: "The Supabase service_role key is in the built app that ships to visitors", why: "The service_role key skips every Row Level Security rule. It's in the deployed JavaScript, so anyone can read, change or delete everything in the database.", fix: "Use the publishable (anon) key in the browser and move admin work into an edge function that checks who's calling.", first: "Rotate the service_role key in the Supabase dashboard now, before anything else.", prompt: `My built app in ${out}/ contains my Supabase service_role key. Don't show me the value. First tell me how to rotate it in the Supabase dashboard. Then find what puts it into the browser build, replace it with the publishable key, move anything that needs admin rights into an edge function that checks the signed-in user, rebuild, and confirm the key no longer appears in ${out}/.` });
           break;
         }
       }
@@ -796,7 +958,10 @@ export function scanFiles(files, opts = {}) {
 
   const order = ["critical", "high", "medium", "low", "info"];
   findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
-  return { source: "your project's files", dir: opts.dir ?? null, files: list.length, findings, truncated, unread, gitUnavailable, nested: nested.filter((n) => reachable(n, nested)) };
+  const result = { source: "your project's files", dir: opts.dir ?? null, files: list.length, findings, truncated: truncated || stopped != null, unread, gitUnavailable, nested: nested.filter((n) => reachable(n, nested)) };
+  if (stopped) result.stopped = stopped;
+  if (skippedPaths.length) result.skippedPaths = skippedPaths;
+  return result;
 }
 
 // ---------- .env files
@@ -838,10 +1003,11 @@ function enclosingMatches(rules, at) {
 }
 const PERSONAL_PATH = /(^|\/)[a-z0-9_-]*(user|profile|account|customer|member|message|chat|conversation|order|payment|invoice|transaction|patient|medical|health|booking|appointment|address|contact|lead(?!er)|employee|student|applica|candidate|document|upload|private|secret|token|credential|session|wallet|notification|inbox|kyc|verif)/i;
 function scanFirebase(name, text, add) {
+  const lineAt = linesOf(text); // the comment-blanked rules below keep the same newlines
   if (/\.json$/.test(name)) {
     // Realtime Database: ".read": true anywhere, or "auth != null" for the whole database.
     for (const m of text.matchAll(/"\.(read|write)"\s*:\s*(?:true|"true")/g)) {
-      const line = lineOf(text, m.index);
+      const line = lineAt(m.index);
       add({ id: `scan:firebase-open:database:${m[1]}:${shortHash(text.slice(Math.max(0, m.index - 200), m.index))}`, severity: "critical", where: `${name}:${line}`, title: `Your Realtime Database rules let anyone ${m[1]} this data`, why: `"${m[0]}" lets anyone on the internet ${m[1]} it, signed in or not.`, fix: 'Use "auth != null && auth.uid === $uid" under a per-user path instead of true.', first: m[1] === "write" ? "Look for data you didn't put there: anyone could have changed or deleted it." : null, prompt: `My Firebase Realtime Database rules in ${name} set ".${m[1]}": true at line ${line}, so anyone can ${m[1]} the data. Rewrite them so each user reaches only their own data (for example under users/$uid with auth != null && auth.uid === $uid), keep anything truly public read-only and say which it is, and show me the new rules.` });
     }
     let rules;
@@ -878,7 +1044,7 @@ function scanFirebase(name, text, add) {
     // catch-all path or where the path looks like people's data; open writes and test mode are always flagged.
     const near = enclosingMatches(rules, m.index).filter((p) => !/^\/(databases|b)\//.test(p)).join("");
     if (!writes && !testMode && !wildcard && !PERSONAL_PATH.test(near)) continue;
-    const line = lineOf(rules, m.index);
+    const line = lineAt(m.index);
     const what = writes ? (actions.some((a) => ["read", "get", "list"].includes(a)) ? "read and change" : "change") : "read";
     const id = `scan:firebase-open:${k}:${shortHash(`${matchPath}|${actions.join(",")}|${cond ?? ""}`)}`;
     if (signedIn) {

@@ -14,7 +14,8 @@ import { execFileSync } from "node:child_process";
 import { scanFiles, envSecretNames, READ_RULES } from "./scan-files.mjs";
 
 export { scanFiles };
-const { SKIP, TEST_DIRS, TEXT, FIRST, MAX_FILES, BIG, LOCKFILE, TRACKED_ENV, BUILT, BUNDLE_FILE, BUNDLE_MAX_FILES, BUNDLE_MAX_BYTES, FUNCTION_FILE } = READ_RULES;
+const { SKIP, TEST_DIRS, TEXT, FIRST, MAX_FILES, BIG, LOCKFILE, TRACKED_ENV, BUILT, BUNDLE_FILE, BUNDLE_MAX_FILES, BUNDLE_MAX_BYTES, FUNCTION_FILE, LAZY } = READ_RULES;
+const ENV_FILE = /(^|\/)(\.env[^/]*|\.dev\.vars)$/;
 
 function isCheckout(dotGit) {
   try {
@@ -84,20 +85,30 @@ function walk(root) {
 }
 
 // ---------- Reading a folder on this computer into the Map scanFiles takes
-// Returns { files, opts } for scanFiles(files, opts). Everything scanFiles may look at is loaded here, read the way
-// the scan always read it: the walked text files (over 1 MB, or a lockfile, as null), every function file a
-// signature check may read, the build output, the tracked .env files with their values, and the root files whose
+// Returns { files, opts } for scanFiles(files, opts). Everything scanFiles may look at is listed here, chosen the way
+// the scan always chose it: the walked text files (over 1 MB, a lockfile, or unreadable, as null), every function file
+// a signature check may read, the build output, the tracked .env files with their values, and the root files whose
 // presence matters. Paths always use "/", on Windows too.
+// Contents are read when the scan reaches each file, not here, so a large project or build output is never held in
+// memory all at once: the Map holds a marker, and a reader on the Map reads the file from disk. Small .env files are
+// read now. The command line runs with no time, size or findings limit.
 export function readFolder(dir = ".") {
   const root = path.resolve(dir);
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`"${dir}" isn't a folder`);
   const walked = walk(root);
   const files = new Map();
   const rel = (f) => path.relative(root, f).split(path.sep).join("/");
-  const load = (file, name) => {
+  const readOrNull = (file) => {
     try {
-      files.set(name, fs.readFileSync(file));
-      return true;
+      return fs.readFileSync(file);
+    } catch {
+      return null; // unreadable: the scan lists it as unread if it matters
+    }
+  };
+  Object.defineProperty(files, LAZY, { value: (name) => readOrNull(path.join(root, ...name.split("/"))) });
+  const isFile = (file) => {
+    try {
+      return fs.statSync(file).isFile();
     } catch {
       return false;
     }
@@ -112,10 +123,11 @@ export function readFolder(dir = ".") {
     try {
       size = fs.statSync(file).size;
     } catch {
+      files.set(name, null);
       continue;
     }
     if (size > BIG && !(name.endsWith(".sql") && size < 16 * BIG)) files.set(name, null);
-    else load(file, name);
+    else files.set(name, ENV_FILE.test(name) ? readOrNull(file) : LAZY);
   }
   // A function with verify_jwt = false may check a signature or the user in any of its files, tests included.
   for (const name of [...files.keys()]) {
@@ -130,7 +142,7 @@ export function readFolder(dir = ".") {
       for (const e of entries) {
         const full = path.join(d, e.name);
         if (e.isDirectory()) e.name !== "node_modules" && stack.push(full);
-        else if (FUNCTION_FILE.test(e.name) && files.get(rel(full)) == null) load(full, rel(full));
+        else if (FUNCTION_FILE.test(e.name) && files.get(rel(full)) == null && isFile(full)) files.set(rel(full), LAZY);
       }
     }
   }
@@ -156,7 +168,7 @@ export function readFolder(dir = ".") {
     tracked = undefined;
   }
   // The root files whose presence (not content) the scan asks about. package.json is read in full whatever its size.
-  if (files.get("package.json") == null) load(path.join(root, "package.json"), "package.json");
+  if (files.get("package.json") == null && isFile(path.join(root, "package.json"))) files.set("package.json", LAZY);
   for (const p of ["next.config.js", "next.config.mjs", "next.config.ts", "vite.config.ts", "vite.config.js", "vite.config.mjs", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"])
     if (!files.has(p) && fs.existsSync(path.join(root, p))) files.set(p, null);
   if (!files.has("supabase") && ![...files.keys()].some((k) => k.startsWith("supabase/")) && fs.existsSync(path.join(root, "supabase"))) files.set("supabase/", null);
@@ -190,11 +202,12 @@ export function readFolder(dir = ".") {
         } catch {
           continue;
         }
-        if (files.get(rel(full)) != null || load(full, rel(full))) read++;
+        if (files.get(rel(full)) == null) files.set(rel(full), LAZY);
+        read++;
       }
     }
   }
-  return { files, opts: { dir: root, tracked, prefix, nested: walked.nested, truncated: walked.truncated, built } };
+  return { files, opts: { dir: root, tracked, prefix, nested: walked.nested, truncated: walked.truncated, built, maxFindings: Infinity, maxBytes: Infinity, deadlineMs: Infinity } };
 }
 
 export function codeScan(dir = ".") {
