@@ -1,0 +1,658 @@
+{
+ "010dfba2bdb2d95be941c903e8780de5": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 3,
+  "findings": [
+   {
+    "id": "scan:firebase-open:firestore:9480cca3",
+    "severity": "critical",
+    "where": "firestore.rules:6",
+    "title": "Your Firestore rules let anyone read this data",
+    "why": "\"if true\" lets anyone on the internet read it, signed in or not, with nothing but the project's public config.",
+    "fix": "Allow access only when request.auth != null and the document belongs to request.auth.uid.",
+    "first": null,
+    "prompt": "My Firestore security rules in firestore.rules at line 6 let anyone on the internet read the data under /users/{uid}. Rewrite the rules so a signed-in user reaches only their own documents (request.auth != null && request.auth.uid == the owner field or path segment), keep anything truly public read-only and say which it is, and show me the new rules file. Then tell me how to test them with the Firebase emulator before deploying."
+   },
+   {
+    "id": "scan:firebase-open:firestore:9a3516d8",
+    "severity": "critical",
+    "where": "firestore.rules:7",
+    "title": "Your Firestore rules let anyone change this data",
+    "why": "\"if true\" lets anyone on the internet change it, signed in or not, with nothing but the project's public config.",
+    "fix": "Allow access only when request.auth != null and the document belongs to request.auth.uid.",
+    "first": "Look for data you didn't put there: with write open, anyone could have changed or deleted it.",
+    "prompt": "My Firestore security rules in firestore.rules at line 7 let anyone on the internet change the data under /listings/{id}. Rewrite the rules so a signed-in user reaches only their own documents (request.auth != null && request.auth.uid == the owner field or path segment), keep anything truly public read-only and say which it is, and show me the new rules file. Then tell me how to test them with the Firebase emulator before deploying."
+   },
+   {
+    "id": "scan:firebase-open:firestore:829f65f3",
+    "severity": "critical",
+    "where": "firestore.rules:8",
+    "title": "Your Firestore rules let anyone read this data",
+    "why": "\"if true\" lets anyone on the internet read it, signed in or not, with nothing but the project's public config.",
+    "fix": "Allow access only when request.auth != null and the document belongs to request.auth.uid.",
+    "first": null,
+    "prompt": "My Firestore security rules in firestore.rules at line 8 let anyone on the internet read the data under /{document=**}. Rewrite the rules so a signed-in user reaches only their own documents (request.auth != null && request.auth.uid == the owner field or path segment), keep anything truly public read-only and say which it is, and show me the new rules file. Then tell me how to test them with the Firebase emulator before deploying."
+   },
+   {
+    "id": "scan:firebase-open:storage:65a9a8d6",
+    "severity": "high",
+    "where": "storage.rules:1",
+    "title": "Your Storage rules let anyone read this data",
+    "why": "\"if true\" lets anyone on the internet read it, signed in or not, with nothing but the project's public config.",
+    "fix": "Allow access only when request.auth != null and the document belongs to request.auth.uid.",
+    "first": null,
+    "prompt": "My Firebase Storage security rules in storage.rules at line 1 let anyone on the internet read the data under /uploads/{uid}/{f}. Rewrite the rules so a signed-in user reaches only their own documents (request.auth != null && request.auth.uid == the owner field or path segment), keep anything truly public read-only and say which it is, and show me the new rules file. Then tell me how to test them with the Firebase emulator before deploying."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "0b1aa192e996486f966264d690793f0d": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 6,
+  "findings": [
+   {
+    "id": "scan:public-secret:VITE_STRIPE_SECRET_KEY",
+    "severity": "critical",
+    "where": ".env:2",
+    "title": "The secret VITE_STRIPE_SECRET_KEY is named so it ships to the browser",
+    "why": "Anything whose name starts with a public prefix (VITE_, NEXT_PUBLIC_ and the like) is copied into the JavaScript every visitor downloads. A secret there is public.",
+    "fix": "Rename it without the public prefix and use it only in backend code.",
+    "first": "Treat this key as leaked if the app has ever been deployed with it: revoke it and make a new one.",
+    "prompt": "My project has a secret named VITE_STRIPE_SECRET_KEY. The public prefix means it is built into the frontend, where anyone can read it. Rename it without the prefix, move every use of it into backend code (an edge function or server route) that checks the user is signed in, and confirm it no longer appears anywhere in the frontend build. List the files you changed."
+   },
+   {
+    "id": "scan:verify-jwt:ai-chat",
+    "severity": "high",
+    "where": "supabase/config.toml:2",
+    "title": "The function \"ai-chat\" skips the sign-in check",
+    "why": "verify_jwt = false means anyone on the internet can call this function. That is right only for webhooks that check a signature themselves.",
+    "fix": "Remove verify_jwt = false, or verify a signature inside the function.",
+    "first": null,
+    "prompt": "My Supabase edge function \"ai-chat\" has verify_jwt = false, so anyone can call it. If it is a webhook, make it verify the sender's signature before doing anything. Otherwise remove that setting and make the function check the signed-in user and what they are allowed to do. Show me what you changed."
+   },
+   {
+    "id": "scan:webhook:supabase/functions/stripe-webhook/index.ts",
+    "severity": "high",
+    "where": "supabase/functions/stripe-webhook/index.ts",
+    "title": "Greenlit couldn't see a signature check in this payment webhook",
+    "why": "This file handles Stripe messages but never checks the Stripe-Signature header (constructEvent). If the check isn't done in another file it calls, anyone can send a fake \"payment succeeded\" message and get what was paid for.",
+    "fix": "Verify the signature with stripe.webhooks.constructEvent and the signing secret.",
+    "first": null,
+    "prompt": "My Stripe webhook handler in supabase/functions/stripe-webhook/index.ts doesn't verify the Stripe-Signature header. Change it to read the raw request body and call stripe.webhooks.constructEvent (constructEventAsync on edge runtimes) with the signing secret from a server secret, reject anything that fails with a 400, and only then act on the event. Show me the change."
+   },
+   {
+    "id": "scan:no-rls:profiles",
+    "severity": "high",
+    "where": "supabase/migrations/001.sql:1",
+    "title": "The table \"profiles\" is created without Row Level Security",
+    "why": "No migration turns Row Level Security on for it. If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)",
+    "fix": "Add: alter table public.profiles enable row level security; plus a policy for the owner.",
+    "first": null,
+    "prompt": "My migrations create the table \"profiles\" but never enable Row Level Security on it. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL."
+   },
+   {
+    "id": "scan:policy-true:orders:all",
+    "severity": "high",
+    "where": "supabase/migrations/001.sql:4",
+    "title": "A rule lets everyone read, change and delete rows in \"orders\"",
+    "why": "The policy's condition is simply \"true\": Row Level Security is on but checks nothing about whose row it is.",
+    "fix": "Compare auth.uid() with the row's owner column instead.",
+    "first": null,
+    "prompt": "In my database, a Row Level Security policy on \"orders\" for all uses the condition true, so anyone passes it. Rewrite it so a user can only reach their own rows (auth.uid() = the owner column; add that column if it's missing). Write this as a new migration, don't edit old ones, and show me the SQL."
+   },
+   {
+    "id": "scan:agent-db:.mcp.json",
+    "severity": "medium",
+    "where": ".mcp.json",
+    "title": "Your coding agent can change your database",
+    "why": "This agent configuration gives the AI a database connection that isn't read-only. An agent has deleted a production database this way, and a support ticket with hidden instructions made an agent leak private tables through the Supabase MCP server.",
+    "fix": "Use the read-only mode, scope it to one development project, and keep user-written text away from the agent.",
+    "first": null,
+    "prompt": "My agent configuration in .mcp.json gives you a database connection that can write. Tell me how to change it to read-only and scoped to a development project (for the Supabase MCP server: the read-only and project-ref options), and whether the live database is reachable with it today. Change nothing until I confirm."
+   },
+   {
+    "id": "scan:public-read:signed-in",
+    "severity": "medium",
+    "where": "supabase/migrations/001.sql:5",
+    "tables": [
+     {
+      "table": "products",
+      "where": "supabase/migrations/001.sql:5",
+      "people": false,
+      "known": false
+     }
+    ],
+    "title": "1 table can be read in full by every signed-in user",
+    "why": "products. Each has a policy whose condition is simply \"true\" or only asks whether someone is signed in. That is fine for a public list such as products or courses, and a leak for anything about people.",
+    "fix": "Go through the list: keep the ones that are meant to be public, and limit the rest to the row's owner.",
+    "first": null,
+    "prompt": "These tables in my database have a read policy that lets any signed-in user read every row: products. Go through them one by one and tell me, for each, whether it holds anything about a specific person (names, emails, messages, payments, activity). Change nothing yet. Then list the ones you would restrict to the row's owner, and wait for my OK."
+   },
+   {
+    "id": "scan:destructive:supabase/migrations/001.sql",
+    "severity": "low",
+    "where": "supabase/migrations/001.sql:7",
+    "title": "A migration deletes data",
+    "why": "It contains \"drop table old_stuff\". Run against the live database, that data is gone unless you have a backup.",
+    "fix": "Make sure a backup exists before this runs on the live database.",
+    "first": null,
+    "prompt": "My migration supabase/migrations/001.sql contains a statement that deletes data (drop table). Tell me exactly what would be lost if it runs on the live database, whether that is intended, and how to back up that data first. Change nothing."
+   },
+   {
+    "id": "scan:no-lockfile",
+    "severity": "low",
+    "where": "package.json",
+    "title": "No lockfile",
+    "why": "Without a lockfile every build may install different versions of your dependencies, so the app you tested isn't the app you ship.",
+    "fix": "Commit the lockfile your package manager creates.",
+    "first": null,
+    "prompt": "My project has no lockfile. Run the install for the package manager this project uses, commit the lockfile it creates, and make the build use it."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "0d53e35d98cd2b228e611e0a49066434": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 4,
+  "findings": [
+   {
+    "id": "scan:public-secret:VITE_DB_PASSWORD",
+    "severity": "critical",
+    "where": ".env.example:1",
+    "title": "The secret VITE_DB_PASSWORD is named so it ships to the browser",
+    "why": "Anything whose name starts with a public prefix (VITE_, NEXT_PUBLIC_ and the like) is copied into the JavaScript every visitor downloads. A secret there is public.",
+    "fix": "Rename it without the public prefix and use it only in backend code.",
+    "first": "Treat this key as leaked if the app has ever been deployed with it: revoke it and make a new one.",
+    "prompt": "My project has a secret named VITE_DB_PASSWORD. The public prefix means it is built into the frontend, where anyone can read it. Rename it without the prefix, move every use of it into backend code (an edge function or server route) that checks the user is signed in, and confirm it no longer appears anywhere in the frontend build. List the files you changed."
+   },
+   {
+    "id": "scan:public-secret:NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY",
+    "severity": "critical",
+    "where": ".env.example:2",
+    "title": "The secret NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY is named so it ships to the browser",
+    "why": "Anything whose name starts with a public prefix (VITE_, NEXT_PUBLIC_ and the like) is copied into the JavaScript every visitor downloads. A secret there is public.",
+    "fix": "Rename it without the public prefix and use it only in backend code.",
+    "first": "Treat this key as leaked if the app has ever been deployed with it: revoke it and make a new one.",
+    "prompt": "My project has a secret named NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY. The public prefix means it is built into the frontend, where anyone can read it. Rename it without the prefix, move every use of it into backend code (an edge function or server route) that checks the user is signed in, and confirm it no longer appears anywhere in the frontend build. List the files you changed."
+   },
+   {
+    "id": "scan:no-rls:profiles",
+    "severity": "high",
+    "where": "supabase/migrations/1.sql:1",
+    "title": "The table \"profiles\" is created without Row Level Security",
+    "why": "No migration turns Row Level Security on for it. If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)",
+    "fix": "Add: alter table public.profiles enable row level security; plus a policy for the owner.",
+    "first": null,
+    "prompt": "My migrations create the table \"profiles\" but never enable Row Level Security on it. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL."
+   },
+   {
+    "id": "scan:no-rls:authors",
+    "severity": "high",
+    "where": "supabase/migrations/1.sql:2",
+    "title": "The table \"authors\" is created without Row Level Security",
+    "why": "No migration turns Row Level Security on for it. If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)",
+    "fix": "Add: alter table public.authors enable row level security; plus a policy for the owner.",
+    "first": null,
+    "prompt": "My migrations create the table \"authors\" but never enable Row Level Security on it. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL."
+   },
+   {
+    "id": "scan:policy-true:orders:all",
+    "severity": "high",
+    "where": "supabase/migrations/1.sql:5",
+    "title": "A rule lets everyone read, change and delete rows in \"orders\"",
+    "why": "The policy's condition is simply \"true\": Row Level Security is on but checks nothing about whose row it is.",
+    "fix": "Compare auth.uid() with the row's owner column instead.",
+    "first": null,
+    "prompt": "In my database, a Row Level Security policy on \"orders\" for all uses the condition true, so anyone passes it. Rewrite it so a user can only reach their own rows (auth.uid() = the owner column; add that column if it's missing). Write this as a new migration, don't edit old ones, and show me the SQL."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "0eca0048ee39e7e1141902a7c848089b": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 3,
+  "findings": [
+   {
+    "id": "scan:policy-true:pay_components:insert",
+    "severity": "medium",
+    "where": "supabase/migrations/1_payroll.sql:7",
+    "title": "A rule lets everyone add rows in \"pay_components\"",
+    "why": "The policy's condition is simply \"true\": Row Level Security is on but checks nothing about whose row it is. That is right for a contact form, a waitlist or a log, and a problem if anything in the app trusts what is in this table.",
+    "fix": "Compare auth.uid() with the row's owner column instead.",
+    "first": null,
+    "prompt": "In my database, a Row Level Security policy on \"pay_components\" for insert uses the condition true, so anyone passes it. Tell me first whether \"pay_components\" is meant to take rows from strangers (a form, a waitlist, a log). If it is, keep it but make sure the new row can't claim to belong to someone else (set the owner column from auth.uid(), never from the request) and can't be flooded. If it isn't, rewrite it so a user can only insert their own rows (auth.uid() = the owner column; add that column if it's missing). Write this as a new migration, don't edit old ones, and show me the SQL."
+   },
+   {
+    "id": "scan:public-read:everyone",
+    "severity": "medium",
+    "where": "supabase/migrations/1_payroll.sql:8",
+    "tables": [
+     {
+      "table": "courses",
+      "where": "supabase/migrations/1_payroll.sql:8",
+      "people": false,
+      "known": false
+     },
+     {
+      "table": "badges",
+      "where": "supabase/migrations/1_payroll.sql:9",
+      "people": false,
+      "known": false
+     }
+    ],
+    "title": "2 tables can be read in full by everyone",
+    "why": "courses, badges. Each has a policy whose condition is simply \"true\". That is fine for a public list such as products or courses, and a leak for anything about people.",
+    "fix": "Go through the list: keep the ones that are meant to be public, and limit the rest to the row's owner.",
+    "first": null,
+    "prompt": "These tables in my database have a read policy that lets anyone on the internet read every row: courses, badges. Go through them one by one and tell me, for each, whether it holds anything about a specific person (names, emails, messages, payments, activity). Change nothing yet. Then list the ones you would restrict to the row's owner, and wait for my OK."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "3b84d58125c001bde4b02dc85de9e32f": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 4,
+  "findings": [
+   {
+    "id": "scan:public-secret:VITE_OPENAI_API_KEY",
+    "severity": "critical",
+    "where": "src/ai.ts:1",
+    "title": "The secret VITE_OPENAI_API_KEY is named so it ships to the browser",
+    "why": "Anything whose name starts with a public prefix (VITE_, NEXT_PUBLIC_ and the like) is copied into the JavaScript every visitor downloads. A secret there is public.",
+    "fix": "Rename it without the public prefix and use it only in backend code.",
+    "first": "Treat this key as leaked if the app has ever been deployed with it: revoke it and make a new one.",
+    "prompt": "My project has a secret named VITE_OPENAI_API_KEY. The public prefix means it is built into the frontend, where anyone can read it. Rename it without the prefix, move every use of it into backend code (an edge function or server route) that checks the user is signed in, and confirm it no longer appears anywhere in the frontend build. List the files you changed."
+   },
+   {
+    "id": "scan:no-rls:logs",
+    "severity": "high",
+    "where": "supabase/migrations/1.sql:3",
+    "title": "The table \"logs\" is created without Row Level Security",
+    "why": "No migration turns Row Level Security on for it. If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)",
+    "fix": "Add: alter table public.logs enable row level security; plus a policy for the owner.",
+    "first": null,
+    "prompt": "My migrations create the table \"logs\" but never enable Row Level Security on it. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL."
+   },
+   {
+    "id": "scan:policy-true:notes:all",
+    "severity": "high",
+    "where": "supabase/migrations/1.sql:4",
+    "title": "A rule lets everyone read, change and delete rows in \"notes\"",
+    "why": "The policy's condition is simply \"true\": Row Level Security is on but checks nothing about whose row it is.",
+    "fix": "Compare auth.uid() with the row's owner column instead.",
+    "first": null,
+    "prompt": "In my database, a Row Level Security policy on \"notes\" for all uses the condition true, so anyone passes it. Rewrite it so a user can only reach their own rows (auth.uid() = the owner column; add that column if it's missing). Write this as a new migration, don't edit old ones, and show me the SQL."
+   },
+   {
+    "id": "scan:storage-open:select",
+    "severity": "high",
+    "where": "supabase/migrations/1.sql:6",
+    "title": "Anyone can read every file in storage",
+    "why": "The policy on storage.objects lets this through with no condition on the bucket or the file's owner, so every uploaded file is reachable: profile photos, documents, ID scans. The Tea app leaked verification selfies and IDs this way.",
+    "fix": "Limit the policy to one bucket and to files under the user's own folder (auth.uid()).",
+    "first": null,
+    "prompt": "My storage.objects policy lets everyone read every file in every bucket. Rewrite it as a new migration so each user reaches only files in their own folder (storage.foldername(name))[1] = auth.uid()::text, limited to the right bucket. Keep only truly public buckets (like avatars) readable by everyone, and tell me which you kept."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "3e7b1786520e71e5b78c0b9b52de466f": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 2,
+  "findings": [
+   {
+    "id": "scan:no-rls:notes",
+    "severity": "high",
+    "where": "supabase/migrations/1.sql:1",
+    "title": "The table \"notes\" is created without Row Level Security",
+    "why": "No migration turns Row Level Security on for it. If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)",
+    "fix": "Add: alter table public.notes enable row level security; plus a policy for the owner.",
+    "first": null,
+    "prompt": "My migrations create the table \"notes\" but never enable Row Level Security on it. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "69e9aa9c6baab557fae8c9fef85fdc17": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 3,
+  "findings": [
+   {
+    "id": "scan:policy-true:a:all",
+    "severity": "high",
+    "where": "supabase/migrations/1.sql:1",
+    "title": "A rule lets everyone read, change and delete rows in \"a\"",
+    "why": "The policy's condition is simply \"true\": Row Level Security is on but checks nothing about whose row it is.",
+    "fix": "Compare auth.uid() with the row's owner column instead.",
+    "first": null,
+    "prompt": "In my database, a Row Level Security policy on \"a\" for all uses the condition true, so anyone passes it. Rewrite it so a user can only reach their own rows (auth.uid() = the owner column; add that column if it's missing). Write this as a new migration, don't edit old ones, and show me the SQL."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "7732ed0d7118bca08f7b31cef74ceb28": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 4,
+  "findings": [],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "7d31f0fe91c7b45b3fa0b4536a253bab": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 4,
+  "findings": [
+   {
+    "id": "scan:firebase-open:database:read:ba6c8977",
+    "severity": "critical",
+    "where": "database.rules.json:1",
+    "title": "Your Realtime Database rules let anyone read this data",
+    "why": "\"\".read\": true\" lets anyone on the internet read it, signed in or not.",
+    "fix": "Use \"auth != null && auth.uid === $uid\" under a per-user path instead of true.",
+    "first": null,
+    "prompt": "My Firebase Realtime Database rules in database.rules.json set \".read\": true at line 1, so anyone can read the data. Rewrite them so each user reaches only their own data (for example under users/$uid with auth != null && auth.uid === $uid), keep anything truly public read-only and say which it is, and show me the new rules."
+   },
+   {
+    "id": "scan:firebase-open:firestore:53897687",
+    "severity": "critical",
+    "where": "firestore.rules:5",
+    "title": "Your Firestore rules let anyone read and change this data",
+    "why": "\"if true\" lets anyone on the internet read and change it, signed in or not, with nothing but the project's public config.",
+    "fix": "Allow access only when request.auth != null and the document belongs to request.auth.uid.",
+    "first": "Look for data you didn't put there: with write open, anyone could have changed or deleted it.",
+    "prompt": "My Firestore security rules in firestore.rules at line 5 let anyone on the internet read and change the data under /chats/{id}. Rewrite the rules so a signed-in user reaches only their own documents (request.auth != null && request.auth.uid == the owner field or path segment), keep anything truly public read-only and say which it is, and show me the new rules file. Then tell me how to test them with the Firebase emulator before deploying."
+   },
+   {
+    "id": "scan:firebase-open:firestore:fc9b1144",
+    "severity": "critical",
+    "where": "firestore.rules:7",
+    "title": "Your Firestore rules let anyone read this data until a date",
+    "why": "This is Firebase's test-mode rule: until that date, anyone on the internet passes it, signed in or not. Data is often left in test mode by accident.",
+    "fix": "Allow access only when request.auth != null and the document belongs to request.auth.uid.",
+    "first": null,
+    "prompt": "My Firestore security rules in firestore.rules at line 7 let anyone on the internet read the data under /drafts/{id}. Rewrite the rules so a signed-in user reaches only their own documents (request.auth != null && request.auth.uid == the owner field or path segment), keep anything truly public read-only and say which it is, and show me the new rules file. Then tell me how to test them with the Firebase emulator before deploying."
+   },
+   {
+    "id": "scan:firebase-signed-in:database:write",
+    "severity": "high",
+    "where": "database.rules.json",
+    "title": "Any signed-in user can write your whole Realtime Database",
+    "why": "\".write\": \"auth != null\" at the top of the rules lets every account write everything. Anyone can make an account.",
+    "fix": "Scope rules to per-user paths: users/$uid with auth.uid === $uid.",
+    "first": null,
+    "prompt": "My Firebase Realtime Database rules give every signed-in user \".write\" access to the whole database. Rewrite them so each user reaches only their own data under a path like users/$uid (auth.uid === $uid), with anything truly shared listed explicitly. Show me the new rules."
+   },
+   {
+    "id": "scan:firebase-open:storage:775cfd98",
+    "severity": "high",
+    "where": "storage.rules:1",
+    "title": "Your Storage rules let anyone read this data",
+    "why": "\"if true\" lets anyone on the internet read it, signed in or not, with nothing but the project's public config.",
+    "fix": "Allow access only when request.auth != null and the document belongs to request.auth.uid.",
+    "first": null,
+    "prompt": "My Firebase Storage security rules in storage.rules at line 1 let anyone on the internet read the data under /{all=**}. Rewrite the rules so a signed-in user reaches only their own documents (request.auth != null && request.auth.uid == the owner field or path segment), keep anything truly public read-only and say which it is, and show me the new rules file. Then tell me how to test them with the Firebase emulator before deploying."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "827e2a6dc1938c6d61ab38403cd83696": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 4,
+  "findings": [
+   {
+    "id": "scan:verify-jwt:ai-chat",
+    "severity": "high",
+    "where": "supabase/config.toml:4",
+    "title": "The function \"ai-chat\" skips the sign-in check",
+    "why": "verify_jwt = false means anyone on the internet can call this function. That is right only for webhooks that check a signature themselves.",
+    "fix": "Remove verify_jwt = false, or verify a signature inside the function.",
+    "first": null,
+    "prompt": "My Supabase edge function \"ai-chat\" has verify_jwt = false, so anyone can call it. If it is a webhook, make it verify the sender's signature before doing anything. Otherwise remove that setting and make the function check the signed-in user and what they are allowed to do. Show me what you changed."
+   },
+   {
+    "id": "scan:verify-jwt:stripe-webhook",
+    "severity": "low",
+    "where": "supabase/config.toml:2",
+    "title": "The function \"stripe-webhook\" skips the sign-in check and verifies a signature instead",
+    "why": "That is the right setup for a webhook. Greenlit saw a signature check in its code but can't confirm it runs before anything else.",
+    "fix": "Make sure the signature check is the first thing the function does.",
+    "first": null,
+    "prompt": "My Supabase edge function \"stripe-webhook\" has verify_jwt = false and verifies a webhook signature. Confirm the signature check runs before the function reads or changes anything, and that a request with a missing or wrong signature gets a 400. Change nothing unless it doesn't."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "88439a698d91587b0c44d5d38f8c516b": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 5,
+  "findings": [
+   {
+    "id": "scan:public-secret:VITE_OPENAI_KEY",
+    "severity": "critical",
+    "where": "src/env.ts:1",
+    "title": "The secret VITE_OPENAI_KEY is named so it ships to the browser",
+    "why": "Anything whose name starts with a public prefix (VITE_, NEXT_PUBLIC_ and the like) is copied into the JavaScript every visitor downloads. A secret there is public.",
+    "fix": "Rename it without the public prefix and use it only in backend code.",
+    "first": "Treat this key as leaked if the app has ever been deployed with it: revoke it and make a new one.",
+    "prompt": "My project has a secret named VITE_OPENAI_KEY. The public prefix means it is built into the frontend, where anyone can read it. Rename it without the prefix, move every use of it into backend code (an edge function or server route) that checks the user is signed in, and confirm it no longer appears anywhere in the frontend build. List the files you changed."
+   },
+   {
+    "id": "scan:ai-in-browser:src/env.ts",
+    "severity": "high",
+    "where": "src/env.ts:1",
+    "title": "An AI SDK is set to run in the browser",
+    "why": "dangerouslyAllowBrowser: true means the AI provider's key is in the page. Anyone can copy it and run up your bill, as happened to thousands of sites with exposed ChatGPT keys.",
+    "fix": "Call the AI provider from a server route or edge function and keep the key there.",
+    "first": "Revoke the key this code uses and make a new one.",
+    "prompt": "src/env.ts calls an AI provider from the browser with dangerouslyAllowBrowser: true, so the API key ships to every visitor. Move the call into a server route or edge function that checks the user is signed in and limits how often they can call it, keep the key in a server-side secret, and remove dangerouslyAllowBrowser. Show me the change."
+   },
+   {
+    "id": "scan:key-in-code:src/literal.ts:740d26dd",
+    "severity": "high",
+    "where": "src/literal.ts:1",
+    "title": "An OpenAI key is written into the code",
+    "why": "Everyone with access to the code, now or later, has this key. If the repository is ever public, so does the world.",
+    "fix": "Move it into a server-side secret and read it from there.",
+    "first": "Revoke this key and make a new one: it has been copied wherever this code has been.",
+    "prompt": "src/literal.ts line 1 contains an OpenAI key written directly in the code. Don't show me the value. Move it into a server-side secret (an environment variable that never reaches the browser, or your platform's secret store), read it only in backend code, and remove it from this file. Then remind me to revoke the old key and make a new one."
+   },
+   {
+    "id": "scan:ai-in-browser:src/literal.ts",
+    "severity": "high",
+    "where": "src/literal.ts:1",
+    "title": "An AI SDK is set to run in the browser",
+    "why": "dangerouslyAllowBrowser: true means the AI provider's key is in the page. Anyone can copy it and run up your bill, as happened to thousands of sites with exposed ChatGPT keys.",
+    "fix": "Call the AI provider from a server route or edge function and keep the key there.",
+    "first": "Revoke the key this code uses and make a new one.",
+    "prompt": "src/literal.ts calls an AI provider from the browser with dangerouslyAllowBrowser: true, so the API key ships to every visitor. Move the call into a server route or edge function that checks the user is signed in and limits how often they can call it, keep the key in a server-side secret, and remove dangerouslyAllowBrowser. Show me the change."
+   },
+   {
+    "id": "scan:no-lockfile",
+    "severity": "low",
+    "where": "package.json",
+    "title": "No lockfile",
+    "why": "Without a lockfile every build may install different versions of your dependencies, so the app you tested isn't the app you ship.",
+    "fix": "Commit the lockfile your package manager creates.",
+    "first": null,
+    "prompt": "My project has no lockfile. Run the install for the package manager this project uses, commit the lockfile it creates, and make the build use it."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "a1d63484edf5b16851fe13be3081ff3f": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 3,
+  "findings": [
+   {
+    "id": "scan:key-in-bundle:dist:740d26dd",
+    "severity": "critical",
+    "where": "dist/assets/index-abc123.js:1",
+    "title": "An OpenAI key is in the built app that ships to visitors",
+    "why": "The dist/ folder is what gets deployed, and anyone who opens the app can read this key from its JavaScript. The source may only name it (a VITE_ or NEXT_PUBLIC_ variable is swapped for its value when the app is built), so the key can be missing from the code and still be public.",
+    "fix": "Move the call that needs this key into a server function, read the key there from a secret, and rebuild.",
+    "first": "Rotate this key now: if the app was ever deployed with it, it is already public.",
+    "prompt": "My built app in dist/ contains an OpenAI key. Don't show me the value. First tell me where to rotate it. Then find which environment variable puts it into the browser build (a VITE_ or NEXT_PUBLIC_ prefix, or a define in the build config), move the code that uses it into a server function or Supabase edge function that reads it from a secret, rebuild, and confirm the key no longer appears anywhere in dist/."
+   },
+   {
+    "id": "scan:service-role-in-bundle:build",
+    "severity": "critical",
+    "where": "build/static/main.js:1",
+    "title": "The Supabase service_role key is in the built app that ships to visitors",
+    "why": "The service_role key skips every Row Level Security rule. It's in the deployed JavaScript, so anyone can read, change or delete everything in the database.",
+    "fix": "Use the publishable (anon) key in the browser and move admin work into an edge function that checks who's calling.",
+    "first": "Rotate the service_role key in the Supabase dashboard now, before anything else.",
+    "prompt": "My built app in build/ contains my Supabase service_role key. Don't show me the value. First tell me how to rotate it in the Supabase dashboard. Then find what puts it into the browser build, replace it with the publishable key, move anything that needs admin rights into an edge function that checks the signed-in user, rebuild, and confirm the key no longer appears in build/."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "ac7d64a20c8291717b71f7f3262df77d": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 3,
+  "findings": [
+   {
+    "id": "scan:policy-true:conversations:delete",
+    "severity": "high",
+    "where": "supabase/migrations/20260621_chat.sql:6",
+    "title": "A rule lets everyone delete rows in \"conversations\"",
+    "why": "The policy's condition is simply \"true\": Row Level Security is on but checks nothing about whose row it is.",
+    "fix": "Compare auth.uid() with the row's owner column instead.",
+    "first": null,
+    "prompt": "In my database, a Row Level Security policy on \"conversations\" for delete uses the condition true, so anyone passes it. Rewrite it so a user can only delete their own rows (auth.uid() = the owner column; add that column if it's missing). Write this as a new migration, don't edit old ones, and show me the SQL."
+   },
+   {
+    "id": "scan:destructive:supabase/migrations/20261102_fix.sql",
+    "severity": "low",
+    "where": "supabase/migrations/20261102_fix.sql:4",
+    "title": "A migration deletes data",
+    "why": "It contains \"drop table if exists public.old_feed\". Run against the live database, that data is gone unless you have a backup.",
+    "fix": "Make sure a backup exists before this runs on the live database.",
+    "first": null,
+    "prompt": "My migration supabase/migrations/20261102_fix.sql contains a statement that deletes data (drop table). Tell me exactly what would be lost if it runs on the live database, whether that is intended, and how to back up that data first. Change nothing."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "b0db655bbbcc214fe40b63f0cc4b0330": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 5,
+  "findings": [],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "b3851df3a7ad99b1593396fa84543004": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 2,
+  "findings": [],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "b6405103ccc7aea9ca91839c8ab3f73c": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 2,
+  "findings": [],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "cc0ab6268fc9611eef0f8b5deba0d067": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 2,
+  "findings": [
+   {
+    "id": "scan:policy-true:t:all",
+    "severity": "high",
+    "where": "supabase/migrations/1.sql:4",
+    "title": "A rule lets everyone read, change and delete rows in \"t\"",
+    "why": "The policy's condition is simply \"true\": Row Level Security is on but checks nothing about whose row it is.",
+    "fix": "Compare auth.uid() with the row's owner column instead.",
+    "first": null,
+    "prompt": "In my database, a Row Level Security policy on \"t\" for all uses the condition true, so anyone passes it. Rewrite it so a user can only reach their own rows (auth.uid() = the owner column; add that column if it's missing). Write this as a new migration, don't edit old ones, and show me the SQL."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ },
+ "d7044e11bf2755935899c2a68cdef18b": {
+  "source": "your project's files",
+  "dir": null,
+  "files": 2,
+  "findings": [
+   {
+    "id": "scan:no-rls:notes",
+    "severity": "medium",
+    "where": "supabase/migrations/1.sql:1",
+    "title": "Greenlit couldn't see Row Level Security switched on for \"notes\"",
+    "why": "No migration turns Row Level Security on for it. (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.) If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)",
+    "fix": "Add: alter table public.notes enable row level security; plus a policy for the owner.",
+    "first": null,
+    "prompt": "My migrations create the table \"notes\" but never enable Row Level Security on it in a statement I can read. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL."
+   }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+ }
+}

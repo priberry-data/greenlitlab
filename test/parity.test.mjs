@@ -12,7 +12,7 @@ import { scanFiles, readFolder, codeScan } from "../src/scan.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const url = (p) => pathToFileURL(p).href;
 
-test("parity: every owner.test.mjs fixture gives the same result from the folder and from memory", () => {
+test("parity: every owner.test.mjs fixture gives greenlitlab 0.5.4's result, from the folder and from memory", () => {
   const src = fs.readFileSync(path.join(HERE, "owner.test.mjs"), "utf8");
   assert.ok(src.includes('from "../src/scan.mjs"'));
   const swapped = src.replace('from "../src/scan.mjs"', `from ${JSON.stringify(url(path.join(HERE, "parity-scan.mjs")))}`).replaceAll('from "../', `from "${url(path.join(HERE, ".."))}/`);
@@ -23,7 +23,9 @@ test("parity: every owner.test.mjs fixture gives the same result from the folder
   fs.rmSync(tmp, { recursive: true, force: true });
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   const checks = Number(/PARITY_CHECKS=(\d+)/.exec(r.stderr)?.[1] ?? 0);
+  const snapshots = Number(/SNAPSHOT_CHECKS=(\d+)/.exec(r.stderr)?.[1] ?? 0);
   assert.ok(checks >= 18, `only ${checks} folder scans were compared`);
+  assert.equal(snapshots, checks, "every folder scan was checked against greenlitlab 0.5.4's result");
 });
 
 const project = (files) => {
