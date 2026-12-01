@@ -1,7 +1,13 @@
 // greenlit scan [folder]: reads a project's own files, on your computer, for the launch mistakes that can't be
 // seen from outside: rules that let everyone in, functions that skip the sign-in check, payment messages nobody
-// verifies, secrets that ship to the browser. Node only. Reads names in .env files, never values; a key found in
+// verifies, secrets that ship to the browser. Reads names in .env files, never values; a key found in
 // code is reported by its kind and place, never by its value.
+//
+// Two parts, one scan:
+// - scanFiles(files, opts) does all the checking over a Map of path -> content held in memory. It touches no disk,
+//   runs no git and makes no network call, so it also runs where there is no filesystem (a Cloudflare Worker).
+// - readFolder(dir) reads a folder on this computer into that Map (plus what git says is tracked), and
+//   codeScan(dir) is readFolder followed by scanFiles. The command line and the MCP tool use codeScan.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -29,21 +35,24 @@ const TEST_FILE = /(^|\/)test_[^/]*\.py$|_test\.(py|go|rb)$/i;
 const INVOKER = /security_invoker\s*(=\s*(on|true|1|yes)\b|[,)])/i;
 // A folder of SQL written for MySQL or SQLite: one file with their syntax marks the whole folder.
 const NOT_PG = /\bAUTO_?INCREMENT\b|\bENGINE\s*=|\bPRAGMA\s|\bWITHOUT\s+ROWID\b|\bINSERT\s+OR\s+(IGNORE|REPLACE)\b|datetime\(\s*'now'|\bsqlite\b/i;
-const notPgDirs = new Map();
-function notPostgres(dir) {
-  if (!notPgDirs.has(dir)) {
-    let hit = false;
-    try {
-      for (const f of fs.readdirSync(dir)) {
-        if (!f.endsWith(".sql")) continue;
-        const p = path.join(dir, f);
-        if (fs.statSync(p).size < 4 * 1024 * 1024 && NOT_PG.test(fs.readFileSync(p, "utf8"))) { hit = true; break; }
-      }
-    } catch {}
-    notPgDirs.set(dir, hit);
-  }
-  return notPgDirs.get(dir);
-}
+const LOCKFILE = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|composer\.lock)$/;
+// Files that, left unread, leave a hole in the answer: a partial read is reported, never passed as clean.
+const MATTERS = /\.(sql|rules|toml)$|(^|\/)(firebase|database\.rules)\.json$/;
+// Committed .env files worth a look (examples, templates and test copies hold no real values).
+const TRACKED_ENV = (f) => /(^|\/)(\.env(\.[\w.-]+)?|\.dev\.vars)$/.test(f) && !/\.(example|sample|template|defaults?|dist|schema|fixture|test)$/.test(f) && !SAMPLE_PATH.test(f);
+// The build output folders, which hold what ships to every visitor.
+const BUILT = ["dist", "build", "out", ".next/static"];
+const BUNDLE_FILE = /\.(m?js|cjs|html|json)$/;
+const BUNDLE_MAX_FILES = 2000;
+const BUNDLE_MAX_BYTES = 8e6;
+// Function code that might check a signature or the signed-in user itself.
+const FUNCTION_FILE = /\.(ts|js|mjs)$/;
+
+// ---------- Contents in the Map: a string, bytes, or null (the file is there but its content wasn't loaded)
+const UTF8 = typeof TextDecoder === "undefined" ? null : new TextDecoder("utf-8", { ignoreBOM: true });
+const textOf = (v) => (typeof v === "string" ? v : typeof Buffer !== "undefined" ? Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString("utf8") : UTF8.decode(v));
+const fromBase64url = (s) => (typeof Buffer !== "undefined" ? Buffer.from(s, "base64url").toString("utf8") : textOf(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0))));
+const sizeOf = (v) => (typeof v === "string" ? (typeof Buffer !== "undefined" ? Buffer.byteLength(v, "utf8") : new TextEncoder().encode(v).length) : v.byteLength);
 // A name written in a comment (a doc line, a commented-out example) ships nothing to the browser.
 function inComment(text, index) {
   const start = text.lastIndexOf("\n", index - 1) + 1;
@@ -223,27 +232,6 @@ function walk(root) {
 
 // Whether a function's own code checks a webhook signature (Stripe, Svix/Resend/Clerk, GitHub, Lemon Squeezy, Paddle).
 const SIGNATURE = /constructEvent(?:Async)?\s*\(|webhooks?\.verify\s*\(|new\s+Webhook\s*\([\s\S]*?\.verify\s*\(|x-hub-signature|x-signature|paddle-signature|timingSafeEqual|construct_event\s*\(/i;
-function signsItself(dir, re = SIGNATURE) {
-  let found = false;
-  const stack = [dir];
-  while (stack.length && !found) {
-    const d = stack.pop();
-    let entries = [];
-    try {
-      entries = fs.readdirSync(d, { withFileTypes: true });
-    } catch {}
-    for (const e of entries) {
-      const full = path.join(d, e.name);
-      if (e.isDirectory()) e.name !== "node_modules" && stack.push(full);
-      else if (/\.(ts|js|mjs)$/.test(e.name)) {
-        try {
-          if (re.test(jsNoComments(fs.readFileSync(full, "utf8")))) found = true;
-        } catch {}
-      }
-    }
-  }
-  return found;
-}
 
 // A function that checks the signed-in user in its own code (common when verify_jwt is off for the newer signing keys).
 const CHECKS_USER = /\bauth\s*\.\s*getUser\s*\(|\bgetClaims\s*\(|\bjwtVerify\s*\(|\bverify(?:JWT|Jwt|Token)\s*\(|headers\.get\(\s*["'`]x-(?:api-key|cron-secret|webhook-secret)["'`]\s*\)|\bCRON_SECRET\b/i;
@@ -267,20 +255,99 @@ function clientSide(name, text, project) {
   return project.spa && /^(src|app|components|pages|hooks|screens|public)\//.test(name);
 }
 
-export function codeScan(dir = ".") {
-  const root = path.resolve(dir);
-  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`"${dir}" isn't a folder`);
+// ---------- Which paths in the Map the scan reads: the same choice the folder walk makes
+// Skips the same folders as walk() (build output, dependencies, tests outside a route tree, other checkouts) and
+// keeps the same text files. Paths outside the project ("../") and folder markers ("x/") are never scanned.
+function picked(name, nested) {
+  if (!name || name.endsWith("/") || name.startsWith("/") || name.startsWith("../")) return false;
+  const parts = name.split("/");
+  for (let i = 0; i < parts.length - 1; i++) {
+    const seg = parts[i];
+    if (!seg || seg === "." || seg === ".." || SKIP.has(seg)) return false;
+    if (TEST_DIRS.has(seg) && !/(^|\/)(app|pages|routes)(\/|$)/.test(parts.slice(0, i).join("/"))) return false;
+  }
+  if (nested.some((n) => name.startsWith(`${n}/`))) return false;
+  return TEXT.test(name);
+}
+
+// Whether the folder walk reaches a folder (to report it as another checkout): no skipped folder on the way to it,
+// and not inside another checkout.
+function reachable(dir, nested) {
+  const parts = dir.split("/");
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i] || parts[i] === "." || parts[i] === ".." || SKIP.has(parts[i])) return false;
+    if (TEST_DIRS.has(parts[i]) && !/(^|\/)(app|pages|routes)(\/|$)/.test(parts.slice(0, i).join("/"))) return false;
+  }
+  return !nested.some((n) => dir.startsWith(`${n}/`));
+}
+
+// A folder tree built from paths, for walking them in the order a disk walk would (names in order, depth first).
+function treeOf(names, strip = 0) {
+  const root = { dirs: new Map(), files: [] };
+  for (const n of names) {
+    const parts = n.slice(strip).split("/");
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!node.dirs.has(parts[i])) node.dirs.set(parts[i], { dirs: new Map(), files: [] });
+      node = node.dirs.get(parts[i]);
+    }
+    node.files.push([parts[parts.length - 1], n]);
+  }
+  return root;
+}
+const entriesOf = (node) => [...node.files, ...node.dirs].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+
+// Over MAX_FILES, the files walk() would reach first: the FIRST folders before the rest, as on disk.
+function firstFiles(names) {
+  const out = [];
+  const stack = [treeOf(names)];
+  while (stack.length) {
+    const later = [];
+    const first = [];
+    for (const [name, v] of entriesOf(stack.pop())) {
+      if (typeof v === "string") {
+        if (out.length >= MAX_FILES) return out;
+        out.push(v);
+      } else (FIRST.has(name) ? first : later).push(v);
+    }
+    stack.push(...later, ...first);
+  }
+  return out;
+}
+
+// scanFiles(files, opts): the whole scan over files held in memory.
+//   files  a Map of path -> content. Paths are relative to the project folder and always use "/". Content is a
+//          string or bytes (Uint8Array). null means the file exists but its content wasn't loaded (too big, a
+//          lockfile, or a .env file whose values the caller doesn't send). A key ending in "/" marks a folder that
+//          exists with nothing in it worth sending.
+//   opts.tracked    the paths git tracks, relative to the top of the repository (what `git ls-files` lists there).
+//                   Without it, committed .env files can't be looked for and the result says gitUnavailable.
+//   opts.prefix     where the project folder sits in the repository ("" when the project is the whole repository).
+//                   A tracked .env above the project folder is then found in `files` as "../.env".
+//   opts.nested     folders that are other checkouts (submodules, worktrees): nothing under them is scanned.
+//   opts.built      the build output folders to look in (default: dist, build, out and .next/static).
+//   opts.truncated  the caller stopped listing files at a cap, so the result says truncated.
+//   opts.dir        the folder name to put in the result.
+// A tracked .env file sent with no content is reported for review ("scan:env-review", medium), never as a blocker:
+// without its values nobody can tell whether it holds a secret. readFolder always sends the values it can read.
+export function scanFiles(files, opts = {}) {
+  const nested = (opts.nested ?? []).map((n) => String(n).replace(/\/+$/, ""));
+  const keys = [...files.keys()];
+  let chosen = keys.filter((k) => picked(k, nested));
+  let truncated = Boolean(opts.truncated);
+  if (chosen.length > MAX_FILES) {
+    chosen = firstFiles(chosen);
+    truncated = true;
+  }
   // In name order, which for migrations is the order they ran in: a later file can undo an earlier one.
-  const walked = walk(root);
-  const files = walked.files.sort();
-  const rel = (f) => path.relative(root, f).split(path.sep).join("/");
+  const list = chosen.sort();
   const findings = [];
   const unread = [];
   const add = (f) => findings.some((x) => x.id === f.id) || findings.push(f);
-  const exists = (p) => fs.existsSync(path.join(root, p));
+  const exists = (p) => files.has(p) || keys.some((k) => k.startsWith(`${p}/`));
   let pkg = {};
   try {
-    pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+    if (files.get("package.json") != null) pkg = JSON.parse(textOf(files.get("package.json")));
   } catch {}
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const project = {
@@ -300,25 +367,42 @@ export function codeScan(dir = ".") {
   const definers = new Map(); // function -> { where, dynamicSql, revoked }
   const keyFiles = [];
 
-  for (const file of files) {
-    const name = rel(file);
+  // A folder of SQL written for MySQL or SQLite: one file with their syntax marks the whole folder.
+  const notPgDirs = new Map();
+  const notPostgres = (dir) => {
+    if (!notPgDirs.has(dir)) {
+      let hit = false;
+      for (const [k, v] of files) {
+        if (v == null || !k.endsWith(".sql") || path.posix.dirname(k) !== dir) continue;
+        if (sizeOf(v) < 4 * 1024 * 1024 && NOT_PG.test(textOf(v))) { hit = true; break; }
+      }
+      notPgDirs.set(dir, hit);
+    }
+    return notPgDirs.get(dir);
+  };
+  // Whether a function's own code (every .ts, .js and .mjs file in its folder, outside node_modules) matches.
+  const signsItself = (dir, re = SIGNATURE) => {
+    for (const [k, v] of files) {
+      if (v == null || !k.startsWith(`${dir}/`) || !FUNCTION_FILE.test(k)) continue;
+      if (k.slice(dir.length + 1).split("/").slice(0, -1).includes("node_modules")) continue;
+      if (re.test(jsNoComments(textOf(v)))) return true;
+    }
+    return false;
+  };
+
+  for (const name of list) {
     if (/\.(test|spec)\.[a-z]+$/i.test(name)) continue;
     if (TEST_FILE.test(name)) continue;
     // Examples, fixtures and tests aren't the app people use: security tools plant leaks there on purpose.
     // Only a key with a real key's shape still counts there, since a real one works wherever it is written.
     const sample = SAMPLE_PATH.test(name);
-    if (/(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|composer\.lock)$/.test(name)) continue;
-    let text = "";
-    try {
-      const size = fs.statSync(file).size;
-      if (size > BIG && !(name.endsWith(".sql") && size < 16 * BIG)) {
-        if (/\.(sql|rules|toml)$|(^|\/)(firebase|database\.rules)\.json$/.test(name)) unread.push(name);
-        continue;
-      }
-      text = fs.readFileSync(file, "utf8");
-    } catch {
+    if (LOCKFILE.test(name)) continue;
+    const raw = files.get(name);
+    if (raw == null || (sizeOf(raw) > BIG && !(name.endsWith(".sql") && sizeOf(raw) < 16 * BIG))) {
+      if (MATTERS.test(name)) unread.push(name);
       continue;
     }
+    const text = textOf(raw);
     if (text.includes("\0")) continue;
     if (!usesSupabase && /@supabase\/(supabase-js|ssr|auth-helpers)/.test(text)) usesSupabase = true;
     if (!project.gemini && /generativelanguage\.googleapis\.com|GoogleGenerativeAI|@google\/genai/.test(text)) project.gemini = true;
@@ -342,13 +426,13 @@ export function codeScan(dir = ".") {
     if (name.endsWith(".sql")) {
       // Row Level Security is a Postgres idea. A MySQL or SQLite schema, or SQL in an examples or fixtures
       // folder, isn't the app's Supabase database. Anything under supabase/ always counts.
-      if (!/(^|\/)supabase\//.test(name) && notPostgres(path.dirname(file))) continue;
+      if (!/(^|\/)supabase\//.test(name) && notPostgres(path.posix.dirname(name))) continue;
       scanSql(name, text);
       continue;
     }
 
     if (/(^|\/)supabase\/config\.toml$/.test(name)) {
-      scanSupabaseConfig(name, text, file);
+      scanSupabaseConfig(name, text);
       continue;
     }
 
@@ -371,7 +455,7 @@ export function codeScan(dir = ".") {
       for (const m of code.matchAll(/\beyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{8,}/g)) {
         let role = "";
         try {
-          role = JSON.parse(Buffer.from(m[1], "base64url").toString("utf8")).role;
+          role = JSON.parse(fromBase64url(m[1])).role;
         } catch {}
         if (role !== "service_role") continue;
         const line = lineOf(code, m.index);
@@ -589,7 +673,7 @@ export function codeScan(dir = ".") {
   }
 
   // ---------- Supabase config: functions without the sign-in check, public buckets
-  function scanSupabaseConfig(name, text, file) {
+  function scanSupabaseConfig(name, text) {
     let section = null;
     const lines = text.split("\n");
     for (let k = 0; k < lines.length; k++) {
@@ -603,7 +687,7 @@ export function codeScan(dir = ".") {
       if (section[0] === "functions" && section[1] && /^\s*verify_jwt\s*=\s*false\b/.test(line)) {
         const fn = section[1];
         const where = `${name}:${k + 1}`;
-        const fnDir = path.join(path.dirname(file), "functions", fn);
+        const fnDir = path.posix.join(path.posix.dirname(name), "functions", fn);
         if (signsItself(fnDir, CHECKS_USER)) continue;
         if (signsItself(fnDir))
           add({ id: `scan:verify-jwt:${fn}`, severity: "low", where, title: `The function "${fn}" skips the sign-in check and verifies a signature instead`, why: "That is the right setup for a webhook. Greenlit saw a signature check in its code but can't confirm it runs before anything else.", fix: "Make sure the signature check is the first thing the function does.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false and verifies a webhook signature. Confirm the signature check runs before the function reads or changes anything, and that a request with a missing or wrong signature gets a 400. Change nothing unless it doesn't.` });
@@ -691,25 +775,36 @@ export function codeScan(dir = ".") {
     add({ id: `scan:google-key:${k.name}`, severity: project.gemini && k.client ? "high" : "low", where: `${k.name}:${k.line}`, title: project.gemini && k.client ? "A Google API key in browser code, in a project that uses Gemini" : "A Google API key is in the code: make sure it can't call Gemini", why: "Google API keys (AIza…) used to be safe to publish, for Firebase or Maps. Since Gemini, the same key can call the Gemini API if the Generative Language API is switched on in its project, and run up your bill. Truffle Security found 2,863 live keys like this.", fix: "Restrict the key to the APIs and websites it needs, and keep Gemini calls on a server with its own key.", first: null, prompt: `My code has a Google API key (AIza…) at ${k.name}:${k.line}. Don't show me the value. Tell me how to check in Google Cloud whether this key can call the Generative Language (Gemini) API, how to restrict it to only the APIs and websites it needs, and, if the app calls Gemini, move those calls into a server route with a separate key kept in a server-side secret.` });
   }
 
-  let gitUnavailable = false;
-  try {
-    // From the top of the repository: a .env committed above the folder being checked still ships with it.
-    const top = execFileSync("git", ["-C", root, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    const tracked = execFileSync("git", ["-C", top, "ls-files"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).split("\n");
-    const envs = tracked.filter((f) => /(^|\/)(\.env(\.[\w.-]+)?|\.dev\.vars)$/.test(f) && !/\.(example|sample|template|defaults?|dist|schema|fixture|test)$/.test(f) && !SAMPLE_PATH.test(f));
+  // From the top of the repository: a .env committed above the folder being checked still ships with it.
+  const gitUnavailable = !Array.isArray(opts.tracked);
+  if (!gitUnavailable) {
+    const prefix = `/${String(opts.prefix ?? "").replace(/^\/+|\/+$/g, "")}`;
+    const notSent = [];
+    let found = false;
     // Lovable and others commit a .env that holds only browser-safe values (the Supabase URL and
     // publishable key). That is not a leak, so flag a tracked .env only when it holds a filled-in
     // value whose name says it is secret. Values are read to see whether they are empty, never shown.
-    for (const env of envs) {
-      const secrets = trackedEnvSecrets(path.join(top, env));
-      if (secrets === null || !secrets.length) continue;
-      const shown = path.relative(fs.realpathSync(root), path.join(top, env)).split(path.sep).join("/") || env;
+    for (const env of opts.tracked.filter(TRACKED_ENV)) {
+      const shown = path.posix.relative(prefix, `/${env}`) || env;
+      const raw = files.get(shown);
+      if (raw == null) {
+        notSent.push({ env, shown });
+        continue;
+      }
+      if (found) continue;
+      const secrets = envSecretNames(textOf(raw));
+      if (!secrets.length) continue;
       const list = secrets.slice(0, 8).join(", ") + (secrets.length > 8 ? ` and ${secrets.length - 8} more` : "");
       add({ id: "scan:env-tracked", severity: "high", where: shown, title: `Your ${env} file is saved in version control, with secrets in it`, why: `It holds ${list}. Everyone with access to the repository, now or later, has those values. If the repository is public, so does the world.`, fix: "Remove it from git, add it to .gitignore, and replace those keys.", first: "Replace each of those keys: once committed, a key stays in the history.", prompt: `My ${env} file is tracked by git and holds secrets (${list}). Remove it from version control without deleting my local copy (git rm --cached), add it to .gitignore, and give me an .env.example with the names only. Then tell me where to replace each of those keys.` });
-      break;
+      found = true;
     }
-  } catch {
-    gitUnavailable = true;
+    // Only when the caller didn't send a tracked .env's values (a hosted check never fetches them).
+    if (notSent.length) {
+      const names = notSent.map((n) => n.env);
+      const list = names.slice(0, 8).join(", ") + (names.length > 8 ? ` and ${names.length - 8} more` : "");
+      const one = names.length === 1;
+      add({ id: "scan:env-review", severity: "medium", where: notSent[0].shown, title: one ? `A .env file is in the repo (${names[0]}): check it holds no secret key` : `${names.length} .env files are in the repo: check they hold no secret key`, why: `${list} ${one ? "is" : "are"} saved in version control. Greenlit didn't read ${one ? "its" : "their"} values, so it can't tell whether ${one ? "it holds" : "they hold"} only values meant for the browser (the Supabase URL and publishable key are fine there) or a secret key, which everyone with access to the repository would have.`, fix: "Open it and check each value. If one is a secret key, remove the file from git, add it to .gitignore, and replace that key.", first: null, prompt: `My repository tracks ${list}. Without showing me any values, tell me for each name in ${one ? "it" : "them"} whether it is a secret (a service_role key, a payment or AI provider key, a database password) or a value meant for the browser (the Supabase URL and publishable key). If any is a secret, remove the file from version control without deleting my local copy (git rm --cached), add it to .gitignore, give me an .env.example with the names only, and tell me where to replace each secret.` });
+    }
   }
 
   for (const [who, list] of Object.entries(publicRead)) {
@@ -720,43 +815,34 @@ export function codeScan(dir = ".") {
 
   // A lockfile only matters when there is something to lock.
   const hasDeps = Object.keys(deps).length > 0;
-  if (hasDeps && !["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"].some((f) => fs.existsSync(path.join(root, f))))
+  if (hasDeps && !["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"].some(exists))
     add({ id: "scan:no-lockfile", severity: "low", where: "package.json", title: "No lockfile", why: "Without a lockfile every build may install different versions of your dependencies, so the app you tested isn't the app you ship.", fix: "Commit the lockfile your package manager creates.", first: null, prompt: "My project has no lockfile. Run the install for the package manager this project uses, commit the lockfile it creates, and make the build use it." });
 
   // The built app (dist/, build/, out/, .next/static) is skipped above because it repeats the source. But it is what
   // ships to every visitor, and it holds values the source only names: a VITE_ or NEXT_PUBLIC_ variable is replaced by
   // its value at build time. Priberry's study found AI keys shipped this way in about 1 in 30 public Lovable apps.
   // Only key shapes and service_role tokens are looked for here, never code patterns, and values are never shown.
-  for (const out of ["dist", "build", "out", ".next/static"]) {
-    const top = path.join(root, out);
-    let st;
-    try {
-      st = fs.lstatSync(top);
-    } catch {
-      continue;
-    }
-    if (!st.isDirectory()) continue; // not a symlink out of the project
-    const stack = [top];
+  const built = opts.built ?? BUILT;
+  for (const out of BUILT) {
+    if (!built.includes(out)) continue;
+    const inside = keys.filter((k) => k.startsWith(`${out}/`) && !k.endsWith("/"));
+    if (!inside.length) continue;
+    // Depth first in name order, as a disk walk goes, up to BUNDLE_MAX_FILES files read.
+    const stack = [treeOf(inside, out.length + 1)];
     let read = 0;
-    while (stack.length && read < 2000) {
+    while (stack.length && read < BUNDLE_MAX_FILES) {
       const d = stack.pop();
-      let entries = [];
-      try {
-        entries = fs.readdirSync(d, { withFileTypes: true });
-      } catch {}
-      for (const e of entries) {
-        const full = path.join(d, e.name);
-        if (e.isDirectory()) stack.push(full);
-        if (!e.isFile() || !/\.(m?js|cjs|html|json)$/.test(e.name)) continue;
-        let text;
-        try {
-          if (fs.statSync(full).size > 8e6) continue;
-          text = fs.readFileSync(full, "utf8");
-        } catch {
+      for (const [entry, v] of entriesOf(d)) {
+        if (typeof v !== "string") {
+          stack.push(v);
           continue;
         }
+        if (!BUNDLE_FILE.test(entry)) continue;
+        const raw = files.get(v);
+        if (raw == null || sizeOf(raw) > BUNDLE_MAX_BYTES) continue;
+        const text = textOf(raw);
         read++;
-        const name = rel(full);
+        const name = v;
         for (const [kind, re] of KEY_SHAPES) {
           for (const m of text.matchAll(re)) {
             if (PLACEHOLDER.test(m[0].slice(6)) || /^(.)\1+$/.test(m[0].slice(-12))) continue;
@@ -767,7 +853,7 @@ export function codeScan(dir = ".") {
         for (const m of text.matchAll(/\beyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{8,}/g)) {
           let role = "";
           try {
-            role = JSON.parse(Buffer.from(m[1], "base64url").toString("utf8")).role;
+            role = JSON.parse(fromBase64url(m[1])).role;
           } catch {}
           if (role !== "service_role") continue;
           add({ id: `scan:service-role-in-bundle:${out}`, severity: "critical", where: `${name}:${lineOf(text, m.index)}`, title: "The Supabase service_role key is in the built app that ships to visitors", why: "The service_role key skips every Row Level Security rule. It's in the deployed JavaScript, so anyone can read, change or delete everything in the database.", fix: "Use the publishable (anon) key in the browser and move admin work into an edge function that checks who's calling.", first: "Rotate the service_role key in the Supabase dashboard now, before anything else.", prompt: `My built app in ${out}/ contains my Supabase service_role key. Don't show me the value. First tell me how to rotate it in the Supabase dashboard. Then find what puts it into the browser build, replace it with the publishable key, move anything that needs admin rights into an edge function that checks the signed-in user, rebuild, and confirm the key no longer appears in ${out}/.` });
@@ -779,7 +865,126 @@ export function codeScan(dir = ".") {
 
   const order = ["critical", "high", "medium", "low", "info"];
   findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
-  return { source: "your project's files", dir: root, files: files.length, findings, truncated: walked.truncated, unread, gitUnavailable, nested: walked.nested };
+  return { source: "your project's files", dir: opts.dir ?? null, files: list.length, findings, truncated, unread, gitUnavailable, nested: nested.filter((n) => reachable(n, nested)) };
+}
+
+// ---------- Reading a folder on this computer into the Map scanFiles takes
+// Returns { files, opts } for scanFiles(files, opts). Everything scanFiles may look at is loaded here, read the way
+// the scan always read it: the walked text files (over 1 MB, or a lockfile, as null), every function file a
+// signature check may read, the build output, the tracked .env files with their values, and the root files whose
+// presence matters. Paths always use "/", on Windows too.
+export function readFolder(dir = ".") {
+  const root = path.resolve(dir);
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`"${dir}" isn't a folder`);
+  const walked = walk(root);
+  const files = new Map();
+  const rel = (f) => path.relative(root, f).split(path.sep).join("/");
+  const load = (file, name) => {
+    try {
+      files.set(name, fs.readFileSync(file));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (const file of walked.files) {
+    const name = rel(file);
+    if (LOCKFILE.test(name)) {
+      files.set(name, null);
+      continue;
+    }
+    let size;
+    try {
+      size = fs.statSync(file).size;
+    } catch {
+      continue;
+    }
+    if (size > BIG && !(name.endsWith(".sql") && size < 16 * BIG)) files.set(name, null);
+    else load(file, name);
+  }
+  // A function with verify_jwt = false may check a signature or the user in any of its files, tests included.
+  for (const name of [...files.keys()]) {
+    if (!/(^|\/)supabase\/config\.toml$/.test(name)) continue;
+    const stack = [path.join(root, ...name.split("/").slice(0, -1), "functions")];
+    while (stack.length) {
+      const d = stack.pop();
+      let entries = [];
+      try {
+        entries = fs.readdirSync(d, { withFileTypes: true });
+      } catch {}
+      for (const e of entries) {
+        const full = path.join(d, e.name);
+        if (e.isDirectory()) e.name !== "node_modules" && stack.push(full);
+        else if (FUNCTION_FILE.test(e.name) && files.get(rel(full)) == null) load(full, rel(full));
+      }
+    }
+  }
+  // From the top of the repository: a .env committed above the folder being checked still ships with it.
+  let tracked;
+  let prefix = "";
+  try {
+    const top = execFileSync("git", ["-C", root, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const listed = execFileSync("git", ["-C", top, "ls-files"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).split("\n");
+    prefix = path.relative(top, fs.realpathSync(root)).split(path.sep).join("/");
+    const unreadable = new Set();
+    for (const env of listed.filter(TRACKED_ENV)) {
+      const name = path.posix.relative(`/${prefix}`, `/${env}`) || env;
+      if (files.get(name) != null) continue;
+      try {
+        files.set(name, fs.readFileSync(path.join(top, env)));
+      } catch {
+        unreadable.add(env); // gone from the disk (or unreadable): nothing to say about it
+      }
+    }
+    tracked = listed.filter((f) => f && !unreadable.has(f));
+  } catch {
+    tracked = undefined;
+  }
+  // The root files whose presence (not content) the scan asks about. package.json is read in full whatever its size.
+  if (files.get("package.json") == null) load(path.join(root, "package.json"), "package.json");
+  for (const p of ["next.config.js", "next.config.mjs", "next.config.ts", "vite.config.ts", "vite.config.js", "vite.config.mjs", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"])
+    if (!files.has(p) && fs.existsSync(path.join(root, p))) files.set(p, null);
+  if (!files.has("supabase") && ![...files.keys()].some((k) => k.startsWith("supabase/")) && fs.existsSync(path.join(root, "supabase"))) files.set("supabase/", null);
+  // The build output, read as the scan always read it: a real folder (never a symlink out of the project), depth
+  // first, files of 8 MB or less, up to BUNDLE_MAX_FILES of them.
+  const built = [];
+  for (const out of BUILT) {
+    const top = path.join(root, out);
+    let st;
+    try {
+      st = fs.lstatSync(top);
+    } catch {
+      continue;
+    }
+    if (!st.isDirectory()) continue;
+    built.push(out);
+    const stack = [top];
+    let read = 0;
+    while (stack.length && read < BUNDLE_MAX_FILES) {
+      const d = stack.pop();
+      let entries = [];
+      try {
+        entries = fs.readdirSync(d, { withFileTypes: true });
+      } catch {}
+      for (const e of entries) {
+        const full = path.join(d, e.name);
+        if (e.isDirectory()) stack.push(full);
+        if (!e.isFile() || !BUNDLE_FILE.test(e.name)) continue;
+        try {
+          if (fs.statSync(full).size > BUNDLE_MAX_BYTES) continue;
+        } catch {
+          continue;
+        }
+        if (files.get(rel(full)) != null || load(full, rel(full))) read++;
+      }
+    }
+  }
+  return { files, opts: { dir: root, tracked, prefix, nested: walked.nested, truncated: walked.truncated, built } };
+}
+
+export function codeScan(dir = ".") {
+  const { files, opts } = readFolder(dir);
+  return scanFiles(files, opts);
 }
 
 // ---------- Tracked .env files
@@ -790,6 +995,10 @@ const SECRET_ENV = /(SECRET|PASSWORD|PASSWD|PRIVATE|CREDENTIAL|SERVICE_ROLE|SERV
 export function trackedEnvSecrets(file) {
   let text;
   try { text = fs.readFileSync(file, "utf8"); } catch { return null; }
+  return envSecretNames(text);
+}
+// The names of filled-in secret values in the text of a .env file.
+function envSecretNames(text) {
   const out = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();

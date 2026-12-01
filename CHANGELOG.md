@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.5
+
+- **The project scan also runs over files held in memory.** `scanFiles(files, opts)` takes a `Map` of path to content and returns the same result as `codeScan(folder)`, with no disk, git or network, so it can run where there is no filesystem. `codeScan` now reads the folder into that map (`readFolder`) and calls it, so both give the same answer; a parity test runs every scan fixture both ways. The package's main entry exports both.
+- A tracked `.env` file sent to `scanFiles` without its values is reported as a medium finding to review (`scan:env-review`: check it holds no secret key), never as a blocker. `greenlit scan` on a folder is unchanged: it reads the values and still flags a tracked `.env` only when it holds a filled-in secret.
+
 ## 0.5.4
 
 - **Six Priberry tools.** The README, llms.txt, the site and guide footers and public report pages now name Rolelock too (`npx rolelock@0.1.0 ./my-app`), and the README and llms.txt give each tool its one command.
