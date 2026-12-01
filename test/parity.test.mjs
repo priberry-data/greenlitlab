@@ -78,9 +78,12 @@ test("scanFiles: a file sent without content that matters is reported unread; fo
   assert.deepEqual(r.findings, []);
 });
 
-test("scanFiles: the package entry exports it", async () => {
+test("scanFiles: the package entry exports it, from a module that imports no fs, git or network", async () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(HERE, "..", "package.json"), "utf8"));
-  const entry = await import(url(path.join(HERE, "..", pkg.main)));
+  const file = path.join(HERE, "..", pkg.main);
+  const entry = await import(url(file));
   assert.equal(typeof entry.scanFiles, "function");
-  assert.equal(typeof entry.codeScan, "function");
+  const imports = [...fs.readFileSync(file, "utf8").matchAll(/^import\b[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1]).sort();
+  assert.deepEqual(imports, ["node:crypto", "node:path"]);
+  assert.equal((await import("../src/scan.mjs")).scanFiles, entry.scanFiles, "scan.mjs re-exports the same function");
 });

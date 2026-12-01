@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.5.5
+## 0.6.0
 
-- **The project scan also runs over files held in memory.** `scanFiles(files, opts)` takes a `Map` of path to content and returns the same result as `codeScan(folder)`, with no disk, git or network, so it can run where there is no filesystem. `codeScan` now reads the folder into that map (`readFolder`) and calls it, so both give the same answer; a parity test runs every scan fixture both ways. The package's main entry exports both.
+- **The project scan also runs over files held in memory.** `scanFiles(files, opts)` takes a `Map` of path to content and returns the same result as `codeScan(folder)`, with no disk, git or network, so it can run where there is no filesystem. It lives in `src/scan-files.mjs`, the package's main entry, which imports nothing but `node:path` and `node:crypto`. `codeScan` (in `src/scan.mjs`) now reads the folder into that map (`readFolder`) and calls it, so both give the same answer; a parity test runs every scan fixture both ways.
 - A tracked `.env` file sent to `scanFiles` without its values is reported as a medium finding to review (`scan:env-review`: check it holds no secret key), never as a blocker. `greenlit scan` on a folder is unchanged: it reads the values and still flags a tracked `.env` only when it holds a filled-in secret.
+- `src/scan.mjs` now needs `src/scan-files.mjs` next to it. Anything that copies the scan file on its own must copy both; launch-blockers 0.2.6 does.
 
 ## 0.5.4
 
