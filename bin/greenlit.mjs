@@ -75,12 +75,19 @@ if (opt.version) {
     if (opt.json) console.log(JSON.stringify(r, null, 2));
     else console.log(renderList(heading, r.findings, { color, ...extra }));
     if (failOn && r.findings.some((f) => SEVERITY[f.severity] >= SEVERITY[failOn])) process.exitCode = 1;
+    // Nothing found in files that couldn't all be read is not a pass.
+    else if (failOn && extra?.partial) {
+      console.error(`greenlit: ${extra.partial} Exiting with 3.`);
+      process.exitCode = 3;
+    }
   };
   try {
     if (positionals[0] === "scan") {
       const { codeScan } = await import("../src/scan.mjs");
       const r = codeScan(positionals[1] || ".");
-      finish(r, `Greenlit scan · ${r.dir} · ${r.files} files read`, { empty: "Nothing found in the patterns Greenlit knows. This is not a full code review.", footer: "Read on your computer; nothing was sent anywhere. Names in .env files were read, never values.\nThis finds known mistakes by pattern. It can't see the live database: for that, run npx greenlitlab <your app> --mine" });
+      const { notFullyChecked } = await import("../src/plain.mjs");
+      const partial = notFullyChecked(r);
+      finish(r, `Greenlit scan · ${r.dir} · ${r.files} files read`, { partial, empty: "Nothing found in the patterns Greenlit knows. This is not a full code review.", footer: "Read on your computer; nothing was sent anywhere. Names in .env files were read, never values.\nThis finds known mistakes by pattern. It can't see the live database: for that, run npx greenlitlab <your app> --mine" });
     } else if (positionals[0] === "advisor") {
       const { fromAdvisor, ADVISOR_HOW } = await import("../src/advisor.mjs");
       const file = positionals[1];

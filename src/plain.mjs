@@ -12,12 +12,25 @@ const wrap = (s, w, pad) => {
   return out.join("\n");
 };
 
-export function renderList(heading, findings, { color = true, pasteInto = "your AI app builder or coding agent", empty = "Nothing found.", footer = "" } = {}) {
+// Why a scan result is not the whole answer, or null when it is: files that matter left unread, a file cap, or a
+// limit reached. A partial scan is never shown as "Nothing found".
+export function notFullyChecked(r) {
+  if (!r) return null;
+  const why = [];
+  const n = r.unread?.length ?? 0;
+  if (n) why.push(`${n} file${n > 1 ? "s" : ""} that matter${n > 1 ? "" : "s"} couldn't be read (${r.unread.slice(0, 3).join(", ")}${n > 3 ? ` and ${n - 3} more` : ""})`);
+  if (r.stopped) why.push(`the scan stopped at its ${r.stopped.reason} limit (${r.stopped.limit})`);
+  else if (r.truncated) why.push(`only the first ${r.files} files were read`);
+  return why.length ? `Not fully checked: ${why.join("; ")}.` : null;
+}
+
+export function renderList(heading, findings, { color = true, pasteInto = "your AI app builder or coding agent", empty = "Nothing found.", footer = "", partial = null } = {}) {
   const k = (code) => (s) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
   const red = k("31"), green = k("32"), yellow = k("33"), dim = k("2"), bold = k("1"), cyan = k("36");
   const col = { critical: red, high: red, medium: yellow, low: dim, info: dim };
   const L = ["", bold(heading), ""];
-  if (!findings.length) L.push(green(`  ${empty}`), "");
+  if (partial) L.push(yellow(`  ${partial}`), "");
+  else if (!findings.length) L.push(green(`  ${empty}`), "");
   let n = 0;
   for (const f of findings) {
     L.push(`${String(++n).padStart(2)}. ${col[f.severity](f.severity.toUpperCase().padEnd(8))} ${bold(f.title)}${f.where ? ` ${dim(`(${f.where})`)}` : ""}`);

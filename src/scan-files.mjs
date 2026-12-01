@@ -82,7 +82,12 @@ const PLACEHOLDER = /x{4,}|\.\.\.|your[_-]|example|placeholder|dummy|<|\*{3,}|ch
 // case, as Postgres does. Read the captured parts with ident().
 const NAME = String.raw`(?:"(?:[^"]|"")+"|\w+)`;
 const IDENT = String.raw`(?:(${NAME})\s*\.\s*)?(${NAME})`;
-const ident = (raw) => (raw == null ? null : raw[0] === '"' ? raw.slice(1, -1).replace(/""/g, '"') : raw.toLowerCase());
+// A name taken from a project's files goes into titles, fix prompts and terminals, so it may carry nothing that moves
+// the cursor, recolours a terminal or hides text (control characters, bidi and zero-width marks), runs of space
+// become one, and it keeps at most 63 characters (Postgres keeps the first 63 bytes of a name, so both sides match).
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+const cleanName = (n) => String(n).replace(UNSAFE, " ").replace(/\s+/g, " ").trim().slice(0, 63);
+const ident = (raw) => (raw == null ? null : raw[0] === '"' ? cleanName(raw.slice(1, -1).replace(/""/g, '"')) : raw.toLowerCase());
 const schemaOf = (raw) => (raw == null ? "public" : ident(raw));
 // A table name written back into SQL in a fix: quoted when it has to be.
 const sqlName = (n) => (/^[a-z_][a-z0-9_]*$/.test(n) ? n : `"${n.replace(/"/g, '""')}"`);
@@ -100,9 +105,27 @@ const SQL = {
   createView: new RegExp(String.raw`^\s*create\s+(?:or\s+replace\s+)?(?:materialized\s+)?view\s+(?:if\s+not\s+exists\s+)?${IDENT}`, "i"),
   alterView: new RegExp(String.raw`^\s*alter\s+view\s+(?:if\s+exists\s+)?${IDENT}\s+set\s*\(([^)]*)\)`, "i"),
   revokeTable: new RegExp(String.raw`^\s*revoke\s+[\w\s,]*?\bon\s+(?:table\s+)?${IDENT}\s+from\s+([\w\s,]+)`, "i"),
-  revokeFunction: new RegExp(String.raw`^\s*revoke\s+(?:all|execute)[\s\S]*?\bon\s+function\s+${IDENT}[\s\S]*?\bfrom\s+([\w\s,]+)`, "i"),
+  revokeHead: /^\s*revoke\s+(?:all|execute)\b/i,
+  onFunction: /\bon\s+function\s+/gi,
+  identHere: new RegExp(IDENT, "y"),
+  fromRoles: /\bfrom\s+([\w\s,]+)/gi,
   createFunction: new RegExp(String.raw`^\s*create\s+(?:or\s+replace\s+)?function\s+${IDENT}`, "i"),
 };
+// revoke … on function <name> … from <roles>: [whole, schema, name, roles], or null. Each search starts where the
+// last one ended, so a long statement is read once (one regex with two lazy gaps took seconds on a 1 MB statement).
+function revokeFunction(s) {
+  if (!SQL.revokeHead.test(s)) return null;
+  SQL.onFunction.lastIndex = 0;
+  for (let on; (on = SQL.onFunction.exec(s)); ) {
+    SQL.identHere.lastIndex = on.index + on[0].length;
+    const id = SQL.identHere.exec(s);
+    if (!id) continue;
+    SQL.fromRoles.lastIndex = SQL.identHere.lastIndex;
+    const from = SQL.fromRoles.exec(s);
+    return from ? [s.slice(0, from.index + from[0].length), id[1], id[2], from[1]] : null;
+  }
+  return null;
+}
 // A column name that says the table holds something about a person.
 const PERSONAL_COLUMN = /\b(e_?mail|phone|mobile|password|passwd|address|street|postcode|zip_?code|birth|dob|ssn|national_id|passport|full_name|first_name|last_name|ip_address|salary|iban|card_number|medical|diagnosis)\b/i;
 const SENSITIVE_BUCKET = /(^|[-_])(ids?|identity|identities|kyc|verif\w*|documents?|docs|passports?|licen[cs]es?|selfies?|private|secure|medical|health|invoices?|receipts?|contracts?|statements?|tax|payslips?|resumes?|cvs?|uploads?|attachments?|records?|backups?)([-_]|$)/i;
@@ -335,8 +358,10 @@ function normalise(files) {
   for (const [raw, v] of entries) {
     const content = contentOf(raw, v, files);
     const { key, reason } = pathOf(raw);
-    if (!key) skipped.push({ path: String(raw).replace(/[\u0000-\u001f\u007f]/g, "?"), reason });
-    else if (out.has(key)) skipped.push({ path: key, reason: "the same path as another file" });
+    // Shown with "?" for each control character; judged by the path with them taken out, so "002.sql\0" is SQL.
+    const clean = String(raw).replace(/\\/g, "/").replace(/[\u0000-\u001f\u007f]/g, "");
+    if (!key) skipped.push({ path: String(raw).replace(/[\u0000-\u001f\u007f]/g, "?"), reason, matters: MATTERS.test(clean) });
+    else if (out.has(key)) skipped.push({ path: key, reason: "the same path as another file", matters: MATTERS.test(key) });
     else out.set(key, content === LAZY ? () => files[LAZY](raw) : content);
   }
   return { map: out, skipped };
@@ -385,7 +410,9 @@ export function scanFiles(input, opts = {}) {
   const findings = [];
   const unread = [];
   // A path dropped for a NUL character may hide a file that matters: never a clean result over it.
-  for (const s of skippedPaths) if (s.reason.includes("NUL") || s.reason.startsWith("the same path")) if (MATTERS.test(s.path)) unread.push(s.path);
+  // A dropped path that would have been SQL, rules or config is never passed over as clean, whatever the reason.
+  for (const s of skippedPaths) if (s.matters) unread.push(s.path);
+  for (const s of skippedPaths) delete s.matters;
 
   // When to stop. Checked between files, every few hundred SQL statements, and on every finding.
   const limit = (v, d) => (typeof v === "number" && v >= 0 ? v : d);
@@ -672,7 +699,7 @@ export function scanFiles(input, opts = {}) {
         if (arr) {
           // Names in a list: format('%I') keeps their case, a plain || folds it, so both count.
           for (const n of arr[1].matchAll(/'((?:[^']|'')+)'/g)) {
-            const t = n[1].replace(/''/g, "'").replace(/^"?public"?\./i, "").replace(/^"(.*)"$/, "$1");
+            const t = cleanName(n[1].replace(/''/g, "'").replace(/^"?public"?\./i, "").replace(/^"(.*)"$/, "$1"));
             protectedTables.add(t).add(t.toLowerCase());
           }
         } else if (/pg_tables|information_schema\.tables|pg_class|pg_catalog/i.test(o)) for (const t of created.keys()) protectedTables.add(t); // a loop over every table
@@ -719,7 +746,7 @@ export function scanFiles(input, opts = {}) {
         if (valuesAt >= 0 && pubIdx >= 0) {
           for (const tup of o.slice(valuesAt).matchAll(/\(([^()]*)\)/g)) {
             const vals = tup[1].split(",").map((v) => v.trim());
-            const id = (vals[idIdx] || "").replace(/^'|'$/g, "");
+            const id = cleanName((vals[idIdx] || "").replace(/^'|'$/g, ""));
             if (/^(true|'t'|'true')$/i.test(vals[pubIdx] || "")) buckets.set(id, { public: true, where: at(i) });
             else buckets.set(id, { public: false, where: at(i) });
           }
@@ -727,7 +754,7 @@ export function scanFiles(input, opts = {}) {
         continue;
       }
       if ((m = o.match(/^\s*update\s+storage\.buckets\s+set\s+public\s*=\s*(true|false)\b[\s\S]*?\bwhere\s+(?:id|name)\s*=\s*'([^']+)'/i))) {
-        buckets.set(m[2], { public: m[1].toLowerCase() === "true", where: at(i) });
+        buckets.set(cleanName(m[2]), { public: m[1].toLowerCase() === "true", where: at(i) });
         continue;
       }
       // Views and functions that run with their owner's rights.
@@ -745,7 +772,7 @@ export function scanFiles(input, opts = {}) {
         const v = schemaOf(m[1]) === "public" ? views.get(ident(m[2])) : null;
         if (v && /anon|public/i.test(m[3])) v.revoked = true;
       }
-      if ((m = s.match(SQL.revokeFunction))) {
+      if ((m = revokeFunction(s))) {
         const f = schemaOf(m[1]) === "public" ? definers.get(ident(m[2])) : null;
         if (f && /anon|public/i.test(m[3])) f.revoked = true;
         continue;
@@ -773,7 +800,7 @@ export function scanFiles(input, opts = {}) {
       }
       if (!section) continue;
       if (section[0] === "functions" && section[1] && /^\s*verify_jwt\s*=\s*false\b/.test(line)) {
-        const fn = section[1];
+        const fn = cleanName(section[1]);
         const where = `${name}:${k + 1}`;
         const fnDir = path.posix.join(path.posix.dirname(name), "functions", fn);
         if (signsItself(fnDir, CHECKS_USER)) continue;
@@ -781,7 +808,7 @@ export function scanFiles(input, opts = {}) {
           add({ id: `scan:verify-jwt:${fn}`, severity: "low", where, title: `The function "${fn}" skips the sign-in check and verifies a signature instead`, why: "That is the right setup for a webhook. Greenlit saw a signature check in its code but can't confirm it runs before anything else.", fix: "Make sure the signature check is the first thing the function does.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false and verifies a webhook signature. Confirm the signature check runs before the function reads or changes anything, and that a request with a missing or wrong signature gets a 400. Change nothing unless it doesn't.` });
         else add({ id: `scan:verify-jwt:${fn}`, severity: "high", where, title: `The function "${fn}" skips the sign-in check`, why: "verify_jwt = false means anyone on the internet can call this function. That is right only for webhooks that check a signature themselves.", fix: "Remove verify_jwt = false, or verify a signature inside the function.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false, so anyone can call it. If it is a webhook, make it verify the sender's signature before doing anything. Otherwise remove that setting and make the function check the signed-in user and what they are allowed to do. Show me what you changed.` });
       }
-      if (section[0] === "storage" && section[1] === "buckets" && section[2] && /^\s*public\s*=\s*true\b/.test(line)) buckets.set(section[2], { public: true, where: `${name}:${k + 1}` });
+      if (section[0] === "storage" && section[1] === "buckets" && section[2] && /^\s*public\s*=\s*true\b/.test(line)) buckets.set(cleanName(section[2]), { public: true, where: `${name}:${k + 1}` });
     }
   }
 
@@ -837,7 +864,7 @@ export function scanFiles(input, opts = {}) {
     const id = conds.match(/bucket_id\s*=\s*'([^']+)'/i)?.[1];
     if (!id || /auth\.uid|auth\.jwt|storage\.foldername/i.test(conds)) continue;
     if (/authenticated/.test(p.roles) && !/anon|public/.test(p.roles)) continue;
-    if (!buckets.has(id)) buckets.set(id, { public: true, where: p.where, viaPolicy: true });
+    if (!buckets.has(cleanName(id))) buckets.set(cleanName(id), { public: true, where: p.where, viaPolicy: true });
   }
   for (const [id, b] of buckets) {
     if (!b.public) continue;
@@ -958,6 +985,10 @@ export function scanFiles(input, opts = {}) {
 
   const order = ["critical", "high", "medium", "low", "info"];
   findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
+  // Nothing taken from the project's files reaches a terminal or a prompt with control or bidi characters in it
+  // (a quoted SQL snippet in a "why", a bucket id): each becomes a space.
+  const safe = (v) => (typeof v === "string" ? v.replace(UNSAFE, " ") : Array.isArray(v) ? v.map(safe) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, safe(x)])) : v);
+  for (let j = 0; j < findings.length; j++) findings[j] = safe(findings[j]);
   const result = { source: "your project's files", dir: opts.dir ?? null, files: list.length, findings, truncated: truncated || stopped != null, unread, gitUnavailable, nested: nested.filter((n) => reachable(n, nested)) };
   if (stopped) result.stopped = stopped;
   if (skippedPaths.length) result.skippedPaths = skippedPaths;
