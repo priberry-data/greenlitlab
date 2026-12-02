@@ -100,6 +100,7 @@ const SQL = {
   createTable: new RegExp(String.raw`^\s*create\s+(?:(?:global|local)\s+)?(?:temp(?:orary)?\s+|unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?${IDENT}`, "i"),
   alterRls: new RegExp(String.raw`^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${IDENT}\s+(enable|disable)\s+row\s+level\s+security`, "i"),
   rename: new RegExp(String.raw`^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${IDENT}\s+rename\s+to\s+(${NAME})`, "i"),
+  alterTable: new RegExp(String.raw`^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${IDENT}\s+`, "i"),
   identAtStart: new RegExp(`^${IDENT}`),
   literalRls: new RegExp(String.raw`'\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${IDENT}\s+enable\s+row\s+level\s+security\s*;?\s*'`, "gi"),
   createPolicy: new RegExp(String.raw`^\s*create\s+policy\s+(${NAME}|"[^"]*")\s+on\s+${IDENT}`, "i"),
@@ -132,7 +133,59 @@ function revokeFunction(s) {
 }
 // A column name that says the table holds something about a person.
 const PERSONAL_COLUMN = /\b(e_?mail|phone|mobile|password|passwd|address|street|postcode|zip_?code|birth|dob|ssn|national_id|passport|full_name|first_name|last_name|ip_address|salary|iban|card_number|medical|diagnosis)\b/i;
-const SENSITIVE_BUCKET = /(^|[-_])(ids?|identity|identities|kyc|verif\w*|documents?|docs|passports?|licen[cs]es?|selfies?|private|secure|medical|health|invoices?|receipts?|contracts?|statements?|tax|payslips?|resumes?|cvs?|uploads?|attachments?|records?|backups?)([-_]|$)/i;
+// A column that holds a way to reach or identify one person: email, phone, birth date, home address, an ID number.
+// Judged by the column's own name split into words ("userEmail", "phone_number", "DateOfBirth"), so a table name or a
+// default value never counts. A name, username, avatar or city alone doesn't: apps often show those on purpose.
+// Flags about a contact detail (email_verified boolean, phone_confirmed_at, email_notifications) aren't the detail.
+const CONTACT_WORD = /^(e_?mails?|emailaddress(es)?|phones?|phonenumbers?|telephones?|tel|cellphones?|whatsapp|msisdn|birth|birthdate|birthday|dob|dateofbirth|address(es)?|addressline\d*|street|streetaddress|postcode|postalcode|zip|zipcode|pincode|ssn|aadhaar|aadhar|passport|passportnumber|cpf|iban)$/;
+const CONTACT_PAIR = /(^|_)(e_mail|cell_phone|cell_number|mobile_(number|no|phone)|whats_app|date_of_birth|post_code|postal_code|zip_code|pin_code|social_security|national_id|national_insurance|tax_id|id_number|id_card|government_id|drivers?_licen[cs]e|driving_licen[cs]e|bank_account)(_|$)/;
+const CONTACT_NOT = /(^|_)(verified|confirmed|confirmation|enabled|disabled|notifications?|notify|opt|optin|optout|opted|visible|visibility|public|hidden|show|count|sent|at|preferences?|consent|subscribed|template|hash|hashed|domain|status|provider|frequency|bounced|valid|type|ip|wallet|mac|contract|web|url|token|file|archive)(_|$)/;
+const columnWords = (n) => String(n).replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").toLowerCase();
+export function contactColumn(name, type = "") {
+  if (/^bool/i.test(type)) return false;
+  const w = columnWords(name);
+  if (!w || CONTACT_NOT.test(w)) return false;
+  if (/(^|_)id$/.test(w) && !CONTACT_PAIR.test(w) && /^(uuid|int[248]?|integer|bigint|smallint|serial|bigserial)$/i.test(type)) return false; // address_id: a link to a row elsewhere
+  return /(^|_)mobile$/.test(w) || CONTACT_PAIR.test(w) || w.split("_").some((t) => CONTACT_WORD.test(t));
+}
+// Column names and types from a CREATE TABLE body ("id uuid, "Email" text not null, constraint …"), or from the
+// actions of an ALTER TABLE (add column, drop column, rename column).
+const COLUMN_SKIP = /^(constraint|primary|unique|foreign|check|exclude|like)$/i;
+function splitTop(body) {
+  const parts = [];
+  let depth = 0;
+  let part = "";
+  for (let j = 0; j < body.length; j++) {
+    const c = body[j];
+    if (c === '"') {
+      const end = body.indexOf('"', j + 1);
+      const stop = end < 0 ? body.length : end;
+      part += body.slice(j, stop + 1);
+      j = stop;
+      continue;
+    }
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    if (c === "," && depth === 0) parts.push(part), (part = "");
+    else part += c;
+  }
+  parts.push(part);
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+const COLUMN_DEF = new RegExp(String.raw`^("(?:[^"]|"")+"|\w+)\s+("(?:[^"]|"")+"|\w+)`);
+function tableColumns(stmt, from) {
+  const open = stmt.indexOf("(", from);
+  if (open < 0 || /^\s*(as|partition|of)\b/i.test(stmt.slice(from, open))) return [];
+  const body = parens(stmt, open);
+  if (body == null) return [];
+  const cols = [];
+  for (const p of splitTop(body)) {
+    const m = p.match(COLUMN_DEF);
+    if (m && !COLUMN_SKIP.test(m[1])) cols.push({ name: ident(m[1]), type: m[2].replace(/"/g, "").toLowerCase() });
+  }
+  return cols;
+}
+const SENSITIVE_BUCKET =/(^|[-_])(ids?|identity|identities|kyc|verif\w*|documents?|docs|passports?|licen[cs]es?|selfies?|private|secure|medical|health|invoices?|receipts?|contracts?|statements?|tax|payslips?|resumes?|cvs?|uploads?|attachments?|records?|backups?)([-_]|$)/i;
 
 // Comments blanked out, keeping every character's position so line numbers stay right. With `strings`,
 // text inside single quotes is blanked too: it is data or SQL run later, not a statement in this file.
@@ -660,7 +713,7 @@ export function scanFiles(input, opts = {}) {
         const table = ident(m[2]);
         if (!created.has(table) || created.get(table).dropped) {
           protectedTables.delete(table);
-          created.set(table, { where: at(i), people: PERSONAL_COLUMN.test(s) });
+          created.set(table, { where: at(i), people: PERSONAL_COLUMN.test(s), columns: tableColumns(s, m[0].length) });
         }
         continue;
       }
@@ -674,6 +727,26 @@ export function scanFiles(input, opts = {}) {
         const [from, to] = [ident(m[2]), ident(m[3])];
         if (created.has(from)) created.set(to, created.get(from)), created.delete(from);
         if (protectedTables.delete(from)) protectedTables.add(to);
+        continue;
+      }
+      // Columns added, dropped or renamed later: what a read policy hands out is the table's columns at the end.
+      if ((m = s.match(SQL.alterTable))) {
+        const info = schemaOf(m[1]) === "public" ? created.get(ident(m[2])) : null;
+        if (info) {
+          for (const act of splitTop(s.slice(m[0].length))) {
+            let a;
+            if ((a = act.match(/^add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?("(?:[^"]|"")+"|\w+)\s+("(?:[^"]|"")+"|\w+)/i)) && (/^add\s+column\b/i.test(act) || !COLUMN_SKIP.test(a[1]))) {
+              const name = ident(a[1]);
+              info.columns = [...info.columns.filter((c) => c.name !== name), { name, type: a[2].replace(/"/g, "").toLowerCase() }];
+            } else if ((a = act.match(/^drop\s+(?:column\s+)?(?:if\s+exists\s+)?("(?:[^"]|"")+"|\w+)/i)) && (/^drop\s+column\b/i.test(act) || !/^constraint$/i.test(a[1]))) {
+              const name = ident(a[1]);
+              info.columns = info.columns.filter((c) => c.name !== name);
+            } else if ((a = act.match(/^rename\s+(?:column\s+)?("(?:[^"]|"")+"|\w+)\s+to\s+("(?:[^"]|"")+"|\w+)/i)) && !/^constraint$/i.test(a[1])) {
+              const [from, to] = [ident(a[1]), ident(a[2])];
+              info.columns = info.columns.map((c) => (c.name === from ? { ...c, name: to } : c));
+            }
+          }
+        }
         continue;
       }
       if (/^\s*drop\s+table\b/i.test(s)) {
@@ -828,6 +901,7 @@ export function scanFiles(input, opts = {}) {
       add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL.` });
     }
 
+  const openProfiles = new Map(); // table -> { everyone, where, contact, signedInCheck }
   for (const p of policies.values()) {
     if (p.schema !== "public" && p.schema !== "storage") continue;
     // The service role skips every rule anyway; a policy for it alone opens nothing.
@@ -841,6 +915,20 @@ export function scanFiles(input, opts = {}) {
     const table = shown(p.schema === "public" ? p.table : `${p.schema}.${p.table}`);
     if (meta)
       add({ id: `scan:policy-user-metadata:${table}`, severity: "high", where: p.where, title: `A rule on "${table}" trusts user_metadata, which users can change themselves`, why: "user_metadata is written by the user (supabase.auth.updateUser), so a rule that checks it can be passed by anyone who edits their own metadata. Supabase's own Security Advisor flags this as an error (lint 0015).", fix: "Check app_metadata (set only by the server) or a column in your own table instead.", first: null, prompt: `A Row Level Security policy on "${table}" checks user_metadata, which every user can change for themselves. Rewrite it to use app_metadata (which only the server can set) or a roles column in my own table that users can't write, as a new migration. Show me the SQL and how roles get assigned.` });
+    // A read rule covers every column. On a table with contact columns, a rule that lets anyone (or any account) read
+    // every row hands out those columns too: one finding per table, instead of a line in the question below.
+    if (p.schema === "public" && (p.action === "select" || p.action === "all") && p.using != null && /\b(anon|public|authenticated)\b/.test(p.roles) && protectedTables.has(p.table)) {
+      const reads = disjuncts(p.using);
+      const readAll = reads.some(ALWAYS);
+      const readSignedIn = !readAll && reads.some(ANY_SIGNED_IN);
+      const contact = (created.get(p.table)?.columns ?? []).filter((c) => contactColumn(c.name, c.type)).map((c) => c.name);
+      if ((readAll || readSignedIn) && contact.length) {
+        const everyone = readAll && /\b(anon|public)\b/.test(p.roles);
+        const seen = openProfiles.get(p.table);
+        if (!seen || (everyone && !seen.everyone)) openProfiles.set(p.table, { everyone, where: p.where, contact, signedInCheck: readSignedIn });
+        if (p.action === "select") continue;
+      }
+    }
     if (!always && !anySignedIn) continue;
     const toAuthed = anySignedIn || (/authenticated/.test(p.roles) && !/anon|public/.test(p.roles));
     const who = toAuthed ? "every signed-in user" : "everyone";
@@ -862,6 +950,14 @@ export function scanFiles(input, opts = {}) {
     // Adding rows is right for a contact form, a waitlist or a log. Changing and deleting rarely is.
     const addOnly = p.action === "insert";
     add({ id: `scan:policy-true:${table}:${p.action}`, severity: addOnly ? "medium" : "high", where: p.where, title: `A rule lets ${who} ${p.action === "all" ? "read, change and delete" : addOnly ? "add" : p.action} rows in "${table}"`, why: `${anySignedIn ? "The policy's condition only asks whether someone is signed in, so any account passes" : 'The policy\'s condition is simply "true"'}: Row Level Security is on but checks nothing about whose row it is.${addOnly ? " That is right for a contact form, a waitlist or a log, and a problem if anything in the app trusts what is in this table." : ""}`, fix: "Compare auth.uid() with the row's owner column instead.", first: null, prompt: `In my database, a Row Level Security policy on "${table}" for ${p.action} ${anySignedIn ? "only checks that the user is signed in" : "uses the condition true"}, so ${toAuthed ? "any signed-in user" : "anyone"} passes it. ${addOnly ? `Tell me first whether "${table}" is meant to take rows from ${toAuthed ? "any signed-in user" : "strangers"} (a form, a waitlist, a log). If it is, keep it but make sure the new row can't claim to belong to someone else (set the owner column from auth.uid(), never from the request) and can't be flooded. If it isn't, rewrite` : "Rewrite"} it so a user can only ${p.action === "all" ? "reach" : p.action} their own rows (auth.uid() = the owner column; add that column if it's missing). Write this as a new migration, don't edit old ones, and show me the SQL.` });
+  }
+
+  for (const [rawTable, o] of openProfiles) {
+    const table = shown(rawTable);
+    const cols = o.contact.map(shown);
+    const list = cols.length > 4 ? `${cols.slice(0, 4).join(", ")} and ${cols.length - 4} more` : cols.join(", ");
+    const who = o.everyone ? "Anyone on the internet" : "Any signed-in user";
+    add({ id: `scan:open-profile:${table}`, severity: o.everyone ? "high" : "medium", where: o.where, columns: cols, title: `${who} can read every row of "${table}", including ${list}`, why: `A Row Level Security policy lets ${o.everyone ? "everyone, with no login," : "every signed-in user"} read all of "${table}"${o.signedInCheck ? " (its condition only asks whether someone is signed in)" : ' (its condition is simply "true")'}, and a read rule covers every column in the row: ${list}. A profiles table meant to show a name and an avatar hands out contact details this way.${o.everyone ? "" : " Only signed-in users pass, but anyone can sign up."}`, fix: "Limit reads to the row's owner (auth.uid() = id), or keep the public fields (display name, avatar) in their own table or view and lock this table to its owner.", first: null, prompt: `In my database, a Row Level Security policy lets ${o.everyone ? "anyone, with no login," : "any signed-in user"} read every row of "${table}", and the table holds ${list}. Write a new migration (don't edit old ones) that replaces that policy so a user can read only their own row (auth.uid() = id, or the table's owner column). If the app must show other users' public fields, such as a display name or avatar, keep only those columns in a public view or table and lock "${table}" to its owner. A view must be created with security_invoker = true, and then it follows "${table}"'s locked rule, so if other users' names must still show, use a separate public table with only those columns, kept in step by a trigger. Tell me which screens read these columns, and show me the SQL.` });
   }
 
   // Buckets: public ones, judged by what their name says they hold.

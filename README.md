@@ -45,7 +45,7 @@ The owner-only checks ask for a row count (Supabase), one file or document name 
 | No DMARC record or a broken SPF record on your own domain | everywhere, custom domains only |
 | Personal columns (email, phone, password…) in tables strangers can read; backend functions listed for review | your own app: `--mine` |
 | Rules that are too loose, tables strangers can change: Supabase's Security Advisor in plain words | `advisor`, with your advisor results |
-| Always-true policies, tables without Row Level Security, unverified payment webhooks, secrets behind a public prefix | `scan`, on your project's files |
+| Always-true policies (and read rules that hand out emails, phones or addresses), tables without Row Level Security, unverified payment webhooks, secrets behind a public prefix | `scan`, on your project's files |
 | Backups, spending limits, a separate test database, outage alerts | `questions`: only you know, never graded |
 
 Only what Greenlit confirmed moves the grade. What it couldn't see is said out loud, and what only you know is asked. Greenlit never signs in, never reads your users' data and never writes to your database.

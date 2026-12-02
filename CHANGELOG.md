@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **New check: a read rule that hands out contact details** (`scan:open-profile:<table>`). A Row Level Security policy `for select` (or `for all`) whose condition is `true` (or `1=1`, `true or …`) on a table whose columns include an email, phone, birth date, home address or ID number is now its own finding: **high** when anyone can read it (no role, `public` or `anon`), **medium** when only signed-in users pass (`to authenticated`, or a condition that only asks `auth.uid() is not null`), since anyone can sign up. A read rule covers every column, so a profiles table meant to show a name and an avatar hands out the email next to it. From Priberry's study of public Lovable apps: in 25 of the 32 apps that exposed contact details, the open table was a profiles or users table with a rule like this.
+  - Columns are read from `create table` and from later `alter table … add column`, `drop column` and `rename column`, by the column's own name split into words (`contact_email`, `phoneNumber`, `DateOfBirth`). Flags about a detail (`email_verified boolean`, `phone_confirmed_at`, `email_notifications`) and links such as `address_id uuid` don't count; nor do a name, username, avatar or city alone.
+  - One finding per table, the widest rule winning. Such a table is no longer also listed in the `scan:public-read:*` question. A `for all` rule still gets its `scan:policy-true:<table>:all` finding too, for the writes.
+  - Not flagged: a table with Row Level Security off (that is `scan:no-rls`), a restrictive policy, one for `service_role` or a custom role only, a dropped policy or table, and a select policy with no `using` (Postgres lets no row through one on its own).
+  - The finding lists the columns (`columns`) and its fix prompt says: limit reads to the row's owner (`auth.uid() = id`), or keep the public fields in their own table or a `security_invoker` view and lock the base table.
+- `contactColumn(name, type)` is exported from `src/scan-files.mjs`.
+
 ## 0.6.0
 
 - **The project scan also runs over files held in memory.** `scanFiles(files, opts)` takes a `Map` of path to content and returns the same result as `codeScan(folder)`, with no disk, git or network, so it can run where there is no filesystem. It lives in `src/scan-files.mjs`, the package's main entry, which imports nothing but `node:path` and `node:crypto`. `codeScan` (in `src/scan.mjs`) now reads the folder into that map (`readFolder`) and calls it, so both give the same answer; a parity test runs every scan fixture both ways.
