@@ -109,6 +109,7 @@ const SQL = {
   dropPolicy: new RegExp(String.raw`^\s*drop\s+policy\s+(?:if\s+exists\s+)?(${NAME}|"[^"]*")\s+on\s+${IDENT}`, "i"),
   createView: new RegExp(String.raw`^\s*create\s+(?:or\s+replace\s+)?(?:materialized\s+)?view\s+(?:if\s+not\s+exists\s+)?${IDENT}`, "i"),
   alterView: new RegExp(String.raw`^\s*alter\s+view\s+(?:if\s+exists\s+)?${IDENT}\s+set\s*\(([^)]*)\)`, "i"),
+  grantRevoke: new RegExp(String.raw`^\s*(grant|revoke)\s+(?:grant\s+option\s+for\s+)?([\s\S]+?)\s+on\s+(?:all\s+tables\s+in\s+schema\s+(${NAME})|(?:table\s+)?${IDENT})\s+(?:to|from)\s+([\w\s,"]+)`, "i"),
   revokeTable: new RegExp(String.raw`^\s*revoke\s+[\w\s,]*?\bon\s+(?:table\s+)?${IDENT}\s+from\s+([\w\s,]+)`, "i"),
   revokeHead: /^\s*revoke\s+(?:all|execute)\b/i,
   onFunction: /\bon\s+function\s+/gi,
@@ -136,18 +137,26 @@ const PERSONAL_COLUMN = /\b(e_?mail|phone|mobile|password|passwd|address|street|
 // A column that holds a way to reach or identify one person: email, phone, birth date, home address, an ID number.
 // Judged by the column's own name split into words ("userEmail", "phone_number", "DateOfBirth"), so a table name or a
 // default value never counts. A name, username, avatar or city alone doesn't: apps often show those on purpose.
-// Flags about a contact detail (email_verified boolean, phone_confirmed_at, email_notifications) aren't the detail.
-const CONTACT_WORD = /^(e_?mails?|emailaddress(es)?|phones?|phonenumbers?|telephones?|tel|cellphones?|whatsapp|msisdn|birth|birthdate|birthday|dob|dateofbirth|address(es)?|addressline\d*|street|streetaddress|postcode|postalcode|zip|zipcode|pincode|ssn|aadhaar|aadhar|passport|passportnumber|cpf|iban)$/;
-const CONTACT_PAIR = /(^|_)(e_mail|cell_phone|cell_number|mobile_(number|no|phone)|whats_app|date_of_birth|post_code|postal_code|zip_code|pin_code|social_security|national_id|national_insurance|tax_id|id_number|id_card|government_id|drivers?_licen[cs]e|driving_licen[cs]e|bank_account)(_|$)/;
-const CONTACT_NOT = /(^|_)(verified|confirmed|confirmation|enabled|disabled|notifications?|notify|opt|optin|optout|opted|visible|visibility|public|hidden|show|count|sent|at|preferences?|consent|subscribed|template|hash|hashed|domain|status|provider|frequency|bounced|valid|type|ip|wallet|mac|contract|web|url|token|file|archive)(_|$)/;
+// Flags about a contact detail (email_verified boolean, phone_confirmed_at, email_hash) aren't the detail. A few words
+// (notification, provider) are flags only when the name doesn't end in the detail: notification_email is an email.
+const CONTACT_WORD = /^(e_?mails?|emailaddress(es)?|phones?|phonenumbers?|telephones?|tel|cellphones?|whatsapp|msisdn|birth|birthdate|birthday|dob|dateofbirth|address(es)?|addressline\d*|street|streetaddress|postcode|postalcode|zip|zipcode|pincode|ssn|aadhaar|aadhar|passport|passportnumber|cpf|iban|upi)$/;
+const CONTACT_PAIR = /(^|_)(e_mail|cell_phone|cell_number|mobile_(number|no|phone)|contact_(number|no|phone)|emergency_contact|whats_app|date_of_birth|post_code|postal_code|zip_code|pin_code|social_security|national_id|national_insurance|tax_id|id_number|id_card|government_id|drivers?_licen[cs]e|driving_licen[cs]e|licen[cs]e_(number|no)|pan_(number|no|card)|bank_account)(_|$)/;
+const CONTACT_NOT = /(^|_)(verified|confirmed|confirmation|enabled|disabled|opt|optin|optout|opted|visible|visibility|hidden|show|count|sent|at|preferences?|consent|subscribed|template|hash|hashed|domain|status|frequency|bounced|valid|type|ip|wallet|mac|contract|web|url|token|file|archive)(_|$)/;
+const CONTACT_NOT_UNLESS_LAST = /(^|_)(notifications?|notify|provider)(_|$)/;
 const columnWords = (n) => String(n).replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").toLowerCase();
 export function contactColumn(name, type = "") {
   if (/^bool/i.test(type)) return false;
   const w = columnWords(name);
   if (!w || CONTACT_NOT.test(w)) return false;
+  if (CONTACT_NOT_UNLESS_LAST.test(w) && !/(^|_)(e_?mail|phone|address)$/.test(w)) return false;
   if (/(^|_)id$/.test(w) && !CONTACT_PAIR.test(w) && /^(uuid|int[248]?|integer|bigint|smallint|serial|bigserial)$/i.test(type)) return false; // address_id: a link to a row elsewhere
-  return /(^|_)mobile$/.test(w) || CONTACT_PAIR.test(w) || w.split("_").some((t) => CONTACT_WORD.test(t));
+  return w === "mail" || w === "pan" || /(^|_)mobile$/.test(w) || CONTACT_PAIR.test(w) || w.split("_").some((t) => CONTACT_WORD.test(t));
 }
+// A business's own contact detail, public on purpose: support_email, venue_address, agent_phone, public_email.
+const BUSINESS_COLUMN = (name) => /^(support|business|venue|store|office|company|agent|shop|public)_|_public$/.test(columnWords(name));
+// A table of places, listings or organisations: its address and phone are usually there to be shown. Judged by the
+// table name's last word, so event_attendees and company_employees still hold people.
+const LISTING_TABLE = (name) => /^(stores?|shops?|restaurants?|cafes?|venues?|locations?|places?|business(es)?|compan(y|ies)|organi[sz]ations?|events?|listings?|propert(y|ies)|jobs?|vendors?|suppliers?|clinics?|hospitals?|hotels?|branch(es)?|offices?|schools?|gyms?|salons?)$/.test(columnWords(name).split("_").pop());
 // Column names and types from a CREATE TABLE body ("id uuid, "Email" text not null, constraint …"), or from the
 // actions of an ALTER TABLE (add column, drop column, rename column).
 const COLUMN_SKIP = /^(constraint|primary|unique|foreign|check|exclude|like)$/i;
@@ -281,7 +290,12 @@ const unwrapParens = (p) => {
   return s;
 };
 // "true", "1=1", "true or …": a condition that lets everyone through.
-const ALWAYS = (d) => /^(true|'t'|'true'|1\s*=\s*1|true::bool(ean)?|not\s+false)$/.test(unwrapParens(d));
+// "(select true)" too: wrapping a condition in a select (as Supabase advises for auth.uid()) doesn't change it.
+const ALWAYS = (d) => {
+  const u = unwrapParens(d);
+  const t = /^select\s+/.test(u) ? unwrapParens(u.replace(/^select\s+/, "")) : u;
+  return /^(true|'t'|'true'|1\s*=\s*1|true::bool(ean)?|not\s+false)$/.test(t);
+};
 // A condition that only asks "is anyone signed in?": every signed-in user passes.
 const ANY_SIGNED_IN = (d) => /^(\(?\s*(select\s+)?auth\.uid\s*\(\s*\)\s*\)?\s+is\s+not\s+null|\(?\s*(select\s+)?auth\.role\s*\(\s*\)\s*\)?\s*=\s*'authenticated'|\(?\s*(select\s+)?auth\.jwt\s*\(\s*\)\s*\)?\s+is\s+not\s+null|auth\.uid\s*\(\s*\)\s*<>\s*null)$/.test(unwrapParens(d));
 
@@ -510,7 +524,14 @@ export function scanFiles(input, opts = {}) {
   const dynamic = new Set(); // tables created before an EXECUTE … enable row level security we can't read
   const publicRead = { everyone: [], "every signed-in user": [] };
   const publicReadSeen = { everyone: new Set(), "every signed-in user": new Set() };
-  const policies = new Map(); // "schema.table|name" -> { action, roles, using, check, where, table, schema }
+  const policies = new Map(); // "schema.table|name" -> { action, roles, using, check, where, table, schema, restrictive }
+  // What the API roles may select from each public table: Supabase grants every table to anon and authenticated, so a
+  // table is readable until a revoke says otherwise; a column grant after a revoke opens only those columns.
+  const privs = new Map(); // table -> { anon: { table, cols }, authenticated: { table, cols } }
+  const privOf = (t) => {
+    if (!privs.has(t)) privs.set(t, { anon: { table: true, cols: new Set() }, authenticated: { table: true, cols: new Set() } });
+    return privs.get(t);
+  };
   const buckets = new Map(); // bucket id -> { public, where }
   const views = new Map(); // view -> { where, invoker, auth, revoked }
   const definers = new Map(); // function -> { where, dynamicSql, revoked }
@@ -713,6 +734,7 @@ export function scanFiles(input, opts = {}) {
         const table = ident(m[2]);
         if (!created.has(table) || created.get(table).dropped) {
           protectedTables.delete(table);
+          privs.delete(table);
           created.set(table, { where: at(i), people: PERSONAL_COLUMN.test(s), columns: tableColumns(s, m[0].length) });
         }
         continue;
@@ -727,6 +749,14 @@ export function scanFiles(input, opts = {}) {
         const [from, to] = [ident(m[2]), ident(m[3])];
         if (created.has(from)) created.set(to, created.get(from)), created.delete(from);
         if (protectedTables.delete(from)) protectedTables.add(to);
+        if (privs.has(from)) privs.set(to, privs.get(from)), privs.delete(from);
+        // Policies stay on the table under its new name.
+        const schema = schemaOf(m[1]);
+        for (const [k, pol] of [...policies]) {
+          if (pol.schema !== schema || pol.table !== from) continue;
+          policies.delete(k);
+          policies.set(`${schema}.${to}|${k.slice(k.indexOf("|") + 1)}`, { ...pol, table: to });
+        }
         continue;
       }
       // Columns added, dropped or renamed later: what a read policy hands out is the table's columns at the end.
@@ -758,6 +788,7 @@ export function scanFiles(input, opts = {}) {
           if (schema === "public") {
             created.delete(table);
             protectedTables.delete(table);
+            privs.delete(table);
           }
           for (const k of [...policies.keys()]) if (k.startsWith(`${schema}.${table}|`)) policies.delete(k);
         }
@@ -790,10 +821,11 @@ export function scanFiles(input, opts = {}) {
       // Policies.
       if ((m = s.match(SQL.createPolicy))) {
         const rest = o.slice(m[0].length);
-        if (/\bas\s+restrictive\b/i.test(rest)) continue; // narrows access, opens nothing
+        // A restrictive policy narrows access and opens nothing; it is kept only to narrow what a permissive one opens.
+        const restrictive = /\bas\s+restrictive\b/i.test(rest);
         const roles = (rest.match(/\bto\s+([\w\s,"]+?)(?=\s+(?:using|with)\b|\s*$)/i) || [, "public"])[1].toLowerCase();
         const action = (rest.match(/\bfor\s+(select|insert|update|delete|all)\b/i) || [, "all"])[1].toLowerCase();
-        policies.set(pkey(m[2], m[3], m[1]), { schema: schemaOf(m[2]), table: ident(m[3]), roles, action, using: clause(rest, "using"), check: clause(rest, "with\\s+check"), where: at(i) });
+        policies.set(pkey(m[2], m[3], m[1]), { schema: schemaOf(m[2]), table: ident(m[3]), roles, action, using: clause(rest, "using"), check: clause(rest, "with\\s+check"), where: at(i), restrictive });
         continue;
       }
       if ((m = s.match(SQL.alterPolicy))) {
@@ -844,6 +876,25 @@ export function scanFiles(input, opts = {}) {
         const v = schemaOf(m[1]) === "public" ? views.get(ident(m[2])) : null;
         if (v && INVOKER.test(m[3])) v.invoker = true;
         continue;
+      }
+      // Table and column privileges for anon and authenticated. PUBLIC is left out: Supabase grants to anon and
+      // authenticated by name, so a revoke from PUBLIC alone doesn't stop them reading.
+      if ((m = s.match(SQL.grantRevoke))) {
+        const grant = m[1].toLowerCase() === "grant";
+        const targets = m[3] != null ? (ident(m[3]) === "public" ? [...created.keys()] : []) : schemaOf(m[4]) === "public" ? [ident(m[5])] : [];
+        const roles = m[6].split(",").map((r) => ident(r.trim().split(/\s+/)[0] || "")).filter((r) => r === "anon" || r === "authenticated");
+        for (const item of splitTop(m[2])) {
+          const pm = item.match(/^(select|all(?:\s+privileges)?)\b\s*(?:\(([\s\S]*)\))?\s*$/i);
+          if (!pm) continue;
+          const cols = pm[2] != null ? splitTop(pm[2]).map((c) => ident(c.trim())) : null;
+          for (const t of targets)
+            for (const r of roles) {
+              const pr = privOf(t)[r];
+              if (cols) for (const c of cols) grant ? pr.cols.add(c) : pr.cols.delete(c);
+              else if (grant) pr.table = true;
+              else (pr.table = false), pr.cols.clear(); // revoking the table's privilege revokes its column privileges too
+            }
+        }
       }
       if ((m = s.match(SQL.revokeTable))) {
         const v = schemaOf(m[1]) === "public" ? views.get(ident(m[2])) : null;
@@ -902,7 +953,16 @@ export function scanFiles(input, opts = {}) {
     }
 
   const openProfiles = new Map(); // table -> { everyone, where, contact, signedInCheck }
+  // The API roles a policy's TO list reaches (public reaches both).
+  const apiRoles = (roles) => {
+    const list = roles.split(",").map((r) => r.trim().replace(/"/g, ""));
+    const out = new Set();
+    if (list.includes("public") || list.includes("anon")) out.add("anon");
+    if (list.includes("public") || list.includes("authenticated")) out.add("authenticated");
+    return out;
+  };
   for (const p of policies.values()) {
+    if (p.restrictive) continue; // narrows access, opens nothing
     if (p.schema !== "public" && p.schema !== "storage") continue;
     // The service role skips every rule anyway; a policy for it alone opens nothing.
     if (/service_role/.test(p.roles) && !/anon|authenticated|public/.test(p.roles)) continue;
@@ -921,11 +981,32 @@ export function scanFiles(input, opts = {}) {
       const reads = disjuncts(p.using);
       const readAll = reads.some(ALWAYS);
       const readSignedIn = !readAll && reads.some(ANY_SIGNED_IN);
-      const contact = (created.get(p.table)?.columns ?? []).filter((c) => contactColumn(c.name, c.type)).map((c) => c.name);
-      if ((readAll || readSignedIn) && contact.length) {
-        const everyone = readAll && /\b(anon|public)\b/.test(p.roles);
-        const seen = openProfiles.get(p.table);
-        if (!seen || (everyone && !seen.everyone)) openProfiles.set(p.table, { everyone, where: p.where, contact, signedInCheck: readSignedIn });
+      const contactCols = (created.get(p.table)?.columns ?? []).filter((c) => contactColumn(c.name, c.type)).map((c) => c.name);
+      if ((readAll || readSignedIn) && contactCols.length) {
+        const readers = apiRoles(p.roles);
+        if (readSignedIn) readers.delete("anon"); // anon has no auth.uid()
+        // A restrictive select (or all) policy with a real condition narrows who gets through: one that only asks
+        // whether someone is signed in keeps out anon, any other keeps out every role it covers.
+        for (const r of policies.values()) {
+          if (!r.restrictive || r.schema !== p.schema || r.table !== p.table || (r.action !== "select" && r.action !== "all") || r.using == null) continue;
+          const rd = disjuncts(r.using);
+          if (rd.some(ALWAYS)) continue;
+          for (const role of apiRoles(r.roles)) if (!rd.some(ANY_SIGNED_IN) || role === "anon") readers.delete(role);
+        }
+        // Privileges: a revoked table hides every column, a column grant shows only its columns.
+        const readable = (role) => {
+          const pr = privs.get(p.table)?.[role];
+          return !pr || pr.table ? contactCols : contactCols.filter((c) => pr.cols.has(c));
+        };
+        const anonCols = readers.has("anon") ? readable("anon") : [];
+        const authCols = readers.has("authenticated") ? readable("authenticated") : [];
+        const everyone = anonCols.length > 0;
+        const contact = everyone ? anonCols : authCols;
+        if (contact.length) {
+          const seen = openProfiles.get(p.table);
+          if (!seen || (everyone && !seen.everyone)) openProfiles.set(p.table, { everyone, where: p.where, contact, signedInCheck: readSignedIn });
+        }
+        // Handled here, found or not: a table whose contact columns are shut off isn't "read in full" either.
         if (p.action === "select") continue;
       }
     }
@@ -957,11 +1038,27 @@ export function scanFiles(input, opts = {}) {
     const cols = o.contact.map(shown);
     const list = cols.length > 4 ? `${cols.slice(0, 4).join(", ")} and ${cols.length - 4} more` : cols.join(", ");
     const who = o.everyone ? "Anyone on the internet" : "Any signed-in user";
-    add({ id: `scan:open-profile:${table}`, severity: o.everyone ? "high" : "medium", where: o.where, columns: cols, title: `${who} can read every row of "${table}", including ${list}`, why: `A Row Level Security policy lets ${o.everyone ? "everyone, with no login," : "every signed-in user"} read all of "${table}"${o.signedInCheck ? " (its condition only asks whether someone is signed in)" : ' (its condition is simply "true")'}, and a read rule covers every column in the row: ${list}. A profiles table meant to show a name and an avatar hands out contact details this way.${o.everyone ? "" : " Only signed-in users pass, but anyone can sign up."}`, fix: "Limit reads to the row's owner (auth.uid() = id), or keep the public fields (display name, avatar) in their own table or view and lock this table to its owner.", first: null, prompt: `In my database, a Row Level Security policy lets ${o.everyone ? "anyone, with no login," : "any signed-in user"} read every row of "${table}", and the table holds ${list}. Write a new migration (don't edit old ones) that replaces that policy so a user can read only their own row (auth.uid() = id, or the table's owner column). If the app must show other users' public fields, such as a display name or avatar, keep only those columns in a public view or table and lock "${table}" to its owner. A view must be created with security_invoker = true, and then it follows "${table}"'s locked rule, so if other users' names must still show, use a separate public table with only those columns, kept in step by a trigger. Tell me which screens read these columns, and show me the SQL.` });
+    // A table of places or listings, or columns that are a business's own (support_email, venue_address), is usually
+    // public on purpose: asked about, not blocked. People's details are blocked.
+    const listing = LISTING_TABLE(rawTable) || o.contact.every(BUSINESS_COLUMN);
+    const lock = `replaces that policy so a user can read only their own row (auth.uid() = id, or the table's owner column). If the app must show other users' public fields, such as a display name or avatar, keep only those columns in a public view or table and lock "${table}" to its owner. A view must be created with security_invoker = true, and then it follows "${table}"'s locked rule, so if other users' names must still show, use a separate public table with only those columns, kept in step by a trigger`;
+    add({
+      id: `scan:open-profile:${table}`,
+      severity: o.everyone && !listing ? "high" : "medium",
+      where: o.where,
+      columns: cols,
+      title: listing ? `${who} can read ${list} in every row of "${table}": check that's meant to be public` : `${who} can read every row of "${table}", including ${list}`,
+      why: `A Row Level Security policy lets ${o.everyone ? "everyone, with no login," : "every signed-in user"} read all of "${table}"${o.signedInCheck ? " (its condition only asks whether someone is signed in)" : ' (its condition is simply "true")'}, and a read rule covers every column in the row: ${list}. ${listing ? "That is right for a business's public details (a shop's address and phone, a job's application email) and a leak if they belong to people." : "A profiles table meant to show a name and an avatar hands out contact details this way."}${o.everyone ? "" : " Only signed-in users pass, but anyone can sign up."}`,
+      fix: listing ? "If these are a business's public details, keep them. If they are people's, limit reads to the row's owner (auth.uid() = id)." : "Limit reads to the row's owner (auth.uid() = id), or keep the public fields (display name, avatar) in their own table or view and lock this table to its owner.",
+      first: null,
+      prompt: listing
+        ? `In my database, a Row Level Security policy lets ${o.everyone ? "anyone, with no login," : "any signed-in user"} read every row of "${table}", including ${list}. Is this meant to be public? Tell me what these columns hold and change nothing yet. If they are a business's public details (a shop's address and phone, a job's application email), keep the policy and tell me so, and I'll mark this finding reviewed (with launch-blockers: a line in .launch-blockers-ignore with the reason). If they are people's personal details, write a new migration (don't edit old ones) that ${lock}. Show me the SQL.`
+        : `In my database, a Row Level Security policy lets ${o.everyone ? "anyone, with no login," : "any signed-in user"} read every row of "${table}", and the table holds ${list}. Write a new migration (don't edit old ones) that ${lock}. Tell me which screens read these columns, and show me the SQL.`,
+    });
   }
 
   // Buckets: public ones, judged by what their name says they hold.
-  const bucketPolicies = [...policies.values()].filter((p) => p.schema === "storage" && p.table === "objects" && p.action === "select");
+  const bucketPolicies = [...policies.values()].filter((p) => !p.restrictive && p.schema === "storage" && p.table === "objects" && p.action === "select");
   for (const p of bucketPolicies) {
     const conds = [p.using].filter(Boolean).join(" ");
     const id = conds.match(/bucket_id\s*=\s*'([^']+)'/i)?.[1];
