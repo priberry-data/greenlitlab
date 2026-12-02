@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>launch blockers: the ways AI-built apps leak data, checked before you launch</title>
-<meta name="description" content="The <!--n-->18<!--/n--> documented ways apps built with Lovable, Bolt, v0, Replit, Cursor or Claude Code leak their users' data, each on the public record, with a fix prompt and a check that stops the deploy. Free and open source.">
+<meta name="description" content="The <!--n-->19<!--/n--> documented ways apps built with Lovable, Bolt, v0, Replit, Cursor or Claude Code leak their users' data, each on the public record, with a fix prompt and a check that stops the deploy. Free and open source.">
 <link rel="canonical" href="https://greenlit.priberry.com/blockers/">
 <meta name="theme-color" content="#0B0606">
 <link rel="icon" href="brand/icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="launch blockers">
-<meta property="og:title" content="The <!--n-->18<!--/n--> ways AI-built apps leak their users' data">
+<meta property="og:title" content="The <!--n-->19<!--/n--> ways AI-built apps leak their users' data">
 <meta property="og:description" content="Each one on the public record, with a fix prompt you paste into your builder and a check that stops the deploy. npx launch-blockers check">
 <meta property="og:url" content="https://greenlit.priberry.com/blockers/">
 <meta property="og:image" content="https://greenlit.priberry.com/blockers/og.png?v=2">
@@ -28,7 +28,7 @@
 <a class="skip" href="#main">skip to content</a>
 
 <header class="bar" role="banner">
-  <a class="home" href="./" aria-label="launch blockers home"><span class="logo" aria-hidden="true">■</span>launch blockers<span class="dim ver"> <!--v-->0.2.5<!--/v--></span></a>
+  <a class="home" href="./" aria-label="launch blockers home"><span class="logo" aria-hidden="true">■</span>launch blockers<span class="dim ver"> <!--v-->0.2.7<!--/v--></span></a>
   <nav aria-label="Sections">
     <a href="#patterns"><kbd>1</kbd>patterns</a>
     <a href="#guard"><kbd>2</kbd>guard</a>
@@ -45,17 +45,17 @@
 <main id="main">
 
 <section class="hero" aria-labelledby="hero-title">
-  <pre class="boot dim" aria-hidden="true">launch-blockers v<!--v-->0.2.5<!--/v--> · (c) 2026 priberry
-patterns ............... <!--n-->18<!--/n--><span class="x">  each one on the public record</span>
+  <pre class="boot dim" aria-hidden="true">launch-blockers v<!--v-->0.2.7<!--/v--> · (c) 2026 priberry
+patterns ............... <!--n-->19<!--/n--><span class="x">  each one on the public record</span>
 sources ................ linked<span class="x">  incidents, studies and the platforms' own rules</span>
 network ................ off<span class="x">  nothing is sent or downloaded at deploy time</span>
 deploy ................. held<span class="x">  while anything serious is open</span></pre>
 
   <h1 id="hero-title" class="wordmark">launch<span>■</span>blockers</h1>
 
-  <p class="tagline"><span class="p">&gt;</span> the <!--n-->18<!--/n--> ways AI-built apps leak their users' data, checked before you launch<span class="cursor" aria-hidden="true"></span></p>
+  <p class="tagline"><span class="p">&gt;</span> the <!--n-->19<!--/n--> ways AI-built apps leak their users' data, checked before you launch<span class="cursor" aria-hidden="true"></span></p>
 
-  <p class="lede">Built your app with Lovable, Bolt, v0, Replit, Cursor or Claude Code? These are the mistakes behind the leaks in the news: <b>open databases, keys in the browser, Firebase left in test mode</b>. Every pattern links to a dated incident or the platform's own rule (<!--mix-->12 from dated incidents or studies, 6 from the platform's own rules<!--/mix-->), comes with a fix prompt you paste into your builder, and has a check that runs before you deploy.</p>
+  <p class="lede">Built your app with Lovable, Bolt, v0, Replit, Cursor or Claude Code? These are the mistakes behind the leaks in the news: <b>open databases, keys in the browser, Firebase left in test mode</b>. Every pattern links to a dated incident or the platform's own rule (<!--mix-->13 from dated incidents or studies, 6 from the platform's own rules<!--/mix-->), comes with a fix prompt you paste into your builder, and has a check that runs before you deploy.</p>
 
   <pre class="out install"><span class="p">$</span> <span data-copy>npx launch-blockers check</span></pre>
   <div class="ctas">
@@ -105,7 +105,7 @@ launch-blockers · <span class="ok">CLEAR</span></pre>
 </section>
 
 <section id="patterns" class="window" aria-labelledby="patterns-t">
-  <h2 id="patterns-t" class="title"><span>═[1]═ the <!--n-->18<!--/n--> patterns</span></h2>
+  <h2 id="patterns-t" class="title"><span>═[1]═ the <!--n-->19<!--/n--> patterns</span></h2>
   <p class="big">Each one has a source anyone can read. Numbers are the source's own, and caveats stay next to them in <a href="https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md">the playbook</a>.</p>
   <div class="scroll">
 <!--patterns-->
@@ -128,6 +128,7 @@ launch-blockers · <span class="ok">CLEAR</span></pre>
 <tr><td>16</td><td><a href="https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#16-hardcoded-auth-secret">The secret that signs logins is written into the code</a></td><td class="sev-high">high</td><td>scan</td><td><a href="https://www.invicti.com/blog/security-labs/security-issues-in-vibe-coded-web-apps-analyzed">Invicti: the same secrets across 20,656 AI-generated apps (2025-11)</a></td></tr>
 <tr><td>17</td><td><a href="https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#17-rls-user-metadata">A database rule trusts what users can change about themselves</a></td><td class="sev-high">high</td><td>scan</td><td><a href="https://supabase.com/docs/guides/database/database-linter?lint=0015_rls_references_user_metadata">Rule: Supabase Security Advisor: lint 0015, RLS references user metadata</a></td></tr>
 <tr><td>18</td><td><a href="https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#18-definer-skips-rls">A view or database function that skips Row Level Security</a></td><td class="sev-high">high</td><td>scan</td><td><a href="https://supabase.com/docs/guides/database/database-linter?lint=0010_security_definer_view">Rule: Supabase Security Advisor: lint 0010, security definer view</a></td></tr>
+<tr><td>19</td><td><a href="https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#19-open-profile">A profiles table anyone can read, contact details and all</a></td><td class="sev-high">high</td><td>scan</td><td><a href="https://priberry.com/research/lovable-open-tables/">About 1 in 7 public Lovable apps with a database would leave personal data open to anyone (2026-11)</a></td></tr>
 </tbody></table>
 <!--/patterns-->
   </div>
@@ -201,7 +202,7 @@ Firebase emulator before deploying.</pre>
     <dt><span class="p">$</span> <span data-copy>npx greenlitlab yourapp.com --mine</span></dt>
     <dd>The live check, for your own app.</dd>
   </dl>
-  <p class="dim">Version <!--v-->0.2.5<!--/v-->. Tell us what breaks: <a href="mailto:hello@priberry.com?subject=launch%20blockers">hello@priberry.com</a> · <a href="https://github.com/priberry-data/launch-blockers/issues">github issues</a></p>
+  <p class="dim">Version <!--v-->0.2.7<!--/v-->. Tell us what breaks: <a href="mailto:hello@priberry.com?subject=launch%20blockers">hello@priberry.com</a> · <a href="https://github.com/priberry-data/launch-blockers/issues">github issues</a></p>
 </section>
 
 </main>
