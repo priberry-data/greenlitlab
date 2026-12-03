@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The welcome screen's line is now "Find the leaks before your users do." (it said "Know it's safe before you launch.", which reads as a promise no check can make). The website's title, headline and guides page say the same, and its terminal replay shows v0.6.1.
+
 ## 0.6.1
 
 - **New check: a read rule that hands out contact details** (`scan:open-profile:<table>`). A Row Level Security policy `for select` (or `for all`) whose condition is `true` (or `1=1`, `(select true)`, `true or …`) on a table whose columns include an email, phone, birth date, home address or ID number is now its own finding: **high** when anyone can read people's details (no role, `public` or `anon`), **medium** when only signed-in users pass (`to authenticated`, or a condition that only asks `auth.uid() is not null`), since anyone can sign up. A read rule covers every column, so a profiles table meant to show a name and an avatar hands out the email next to it. From Priberry's study of public Lovable apps: in 25 of the 32 apps that exposed contact details, the open table was a profiles or users table with a rule like this.

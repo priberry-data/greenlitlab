@@ -23,35 +23,7 @@
 <meta name="twitter:image:alt" content="Key Panic: a key leaked? What to do, in order, for 18 providers.">
 <link rel="stylesheet" href="../site.css?v=3">
 <link rel="stylesheet" href="../extra.css?v=3">
-<style>
-/* Key panic: page-only additions on top of the shared terminal styles. */
-.checked{font-size:13px;margin:0 0 22px}
-.steps{list-style:none;margin:0;padding:0;counter-reset:step;max-width:72ch}
-.steps>li{counter-increment:step;margin:0 0 34px}
-.steps>li:last-child{margin-bottom:0}
-.steps h3{margin:0 0 8px;font-size:16px;font-weight:600;color:var(--hi)}
-.steps h3::before{content:"[" counter(step) "] ";color:var(--dim)}
-.steps p{margin:0 0 10px}
-.steps .plus{margin:6px 0 10px}
-.flow{font-size:12.5px;margin:12px 0}
-.jump{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px}
-.jump a{text-decoration:none;white-space:nowrap}
-.prov{border-top:1px dashed var(--line);padding:22px 0 4px;max-width:78ch;overflow-wrap:anywhere}
-.prov:first-of-type{border-top:0;padding-top:4px}
-.prov h3{margin:0 0 10px;font-size:16px;font-weight:600;color:var(--hi)}
-.prov h3 a{color:var(--dim);text-decoration:none;font-weight:400;margin-left:8px}
-.prov h3 a:hover{color:var(--bg)}
-.prov .pubkey{margin:0 0 12px;padding:8px 12px;border:1px dashed var(--line-hi);font-size:14px}
-.kp{margin:0;display:grid;grid-template-columns:11ch 1fr;gap:10px 18px}
-.kp dt{color:var(--dim)}
-.kp dd{margin:0}
-.src{font-size:13px;white-space:nowrap}
-.list td:first-child{white-space:normal}
-.pubtab .lbl{display:none}
-@media (max-width:760px){.pubtab .lbl{display:block;color:var(--hi);margin-top:8px}.pubtab td:last-child{color:var(--fg)}}
-@media (max-width:700px){.kp{grid-template-columns:1fr;gap:2px}.kp dd{margin-bottom:12px}}
-@media (max-width:640px){.prov{overflow-wrap:anywhere}.src{white-space:normal}}
-</style>
+<link rel="stylesheet" href="key-panic.css?v=1">
 </head>
 <body>
 <a class="skip" href="#main">skip to content</a>

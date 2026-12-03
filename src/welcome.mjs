@@ -88,7 +88,7 @@ export function welcome({ version = "", stream = process.stdout, env = process.e
   const cmd = (c, note) => `${go}$${off} ${c}${" ".repeat(Math.max(2, 34 - c.length))}${faint}${note}${off}`;
   const text = {
     2: `${bold}greenl${go}i${off}${bold}t${off}${version ? `  ${faint}v${version}${off}` : ""}`,
-    3: "Know it's safe before you launch.",
+    3: "Find the leaks before your users do.",
     5: cmd("npx greenlitlab myapp.lovable.app", "grade your app"),
     6: cmd("npx greenlitlab <url> --mine", "your own app, deeper"),
     7: cmd("npx greenlitlab scan", "your project's files"),
