@@ -67,7 +67,7 @@ npx greenlitlab advisor results.json  # Supabase's Security Advisor, in plain wo
 
 With `--fail-on <level>`, `scan` exits with 1 when it finds anything at that level or above, and with 3 when it couldn't check everything (a file that matters couldn't be read, or too many files). A 3 is never a pass. Otherwise it exits with 0.
 
-`scan` reads migrations statement by statement, in order. SQL run inside a `DO $$ … $$` block or built for `EXECUTE` isn't read, so a policy created, dropped or changed that way doesn't count (for the always-true policy checks and the read rules that hand out contact columns alike). Rules changed in the Supabase dashboard never show up in files: check the live app with `--mine`.
+`scan` reads migrations statement by statement, in order, including the statements written inside a `DO $$ … $$` block. One that may not run (under `IF`, `CASE`, a loop, an exception handler or after `RETURN`) can open access but never counts as closing it, so check a finding like that against the live database. SQL built as text for `EXECUTE` isn't read, so a policy created, dropped or changed that way doesn't count. Rules changed in the Supabase dashboard never show up in files: check the live app with `--mine`.
 
 The last result for each app is kept in `~/.greenlit/sites/` (grade, finding ids and titles only, never keys) so the next run can show what changed.
 

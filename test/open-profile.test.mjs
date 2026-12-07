@@ -189,7 +189,8 @@ test("open-profile: (select true) is true", () => {
   assert.deepEqual(sev(scan(`${MEMBERS}\ncreate policy p on members for select to authenticated using (select true);`)), ["scan:open-profile:members:medium"]);
 });
 
-test("open-profile: SQL run inside a DO block or EXECUTE isn't read (a known limit, as for policy-true)", () => {
-  assert.equal(open(scan(`${MEMBERS}\ncreate policy p on members for select using (true);`, "do $$ begin drop policy p on public.members; end $$;")).length, 1);
+test("open-profile: a DO block's own statements are read; SQL built for EXECUTE isn't", () => {
+  assert.equal(open(scan(`${MEMBERS}\ncreate policy p on members for select using (true);`, "do $$ begin drop policy p on public.members; end $$;")).length, 0);
+  assert.equal(open(scan(MEMBERS, "do $$ begin create policy p on public.members for select using (true); end $$;")).length, 1);
   assert.equal(open(scan(MEMBERS, "do $$ begin execute 'create policy p on public.members for select using (true)'; end $$;")).length, 0);
 });

@@ -251,6 +251,49 @@ function statements(code) {
   if (code.slice(start).trim()) out.push({ text: code.slice(start), index: start });
   return out;
 }
+// The SQL statements inside an anonymous DO block, which runs as the migration does. Each comes with `cond`: true when
+// it sits under IF, CASE, a loop, an exception handler or after a RETURN, so it may never run. A statement that may
+// not run can open access (it is counted) but never closes it. SQL passed to EXECUTE is a string and isn't read.
+const MAX_ALTERNATIVES = 20;
+const DO_OPEN = /^\s*do\s+(?:language\s+\w+\s+)?(\$(?:[A-Za-z_]\w*)?\$)/i;
+const PL_TOKEN = /"(?:[^"]|"")*"|\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$|>>|[()]|[A-Za-z_]\w*/g;
+const PL_BEFORE = new Set([null, "begin", "then", "else", "loop", ">>"]);
+const PL_SQL = /^(create|alter|drop|grant|revoke|insert|update|truncate)$/;
+function doStatements(st) {
+  const open = st.text.match(DO_OPEN);
+  if (!open) return [];
+  const close = st.text.lastIndexOf(open[1]);
+  const body = st.text.slice(open[0].length, close >= open[0].length ? close : st.text.length);
+  const out = [];
+  let nest = 0;
+  let handler = false;
+  let left = false;
+  for (const part of statements(body)) {
+    if (/^\s*end(?:\s+(?!(?:if|loop|case)\b)\w+)?\s*$/i.test(part.text)) handler = false;
+    let prev = null;
+    let depth = 0;
+    for (const m of part.text.matchAll(PL_TOKEN)) {
+      const t = m[0].toLowerCase();
+      if (t === "(") depth++;
+      else if (t === ")") depth--;
+      if (depth > 0 || t === ")") {
+        prev = ")";
+        continue;
+      }
+      const first = PL_BEFORE.has(prev);
+      if (prev === "end" && (t === "if" || t === "loop" || t === "case")) nest--;
+      else if (t === "loop" || (first && (t === "if" || t === "case"))) nest++;
+      else if (first && t === "exception") handler = true;
+      else if (first && t === "return") left = true;
+      else if (first && PL_SQL.test(t)) {
+        out.push({ text: part.text.slice(m.index), index: st.index + open[0].length + part.index + m.index, cond: nest > 0 || handler || left });
+        break;
+      }
+      prev = t;
+    }
+  }
+  return out;
+}
 // The text inside the parentheses that open at `from` (which must point at "(").
 function parens(s, from) {
   let depth = 0;
@@ -522,6 +565,7 @@ export function scanFiles(input, opts = {}) {
   const created = new Map(); // table -> { where, people }
   const protectedTables = new Set();
   const dynamic = new Set(); // tables created before an EXECUTE … enable row level security we can't read
+  const conditionalRls = new Set(); // switched on only under a condition inside a DO block
   const publicRead = { everyone: [], "every signed-in user": [] };
   const publicReadSeen = { everyone: new Set(), "every signed-in user": new Set() };
   const policies = new Map(); // "schema.table|name" -> { action, roles, using, check, where, table, schema, restrictive }
@@ -722,14 +766,28 @@ export function scanFiles(input, opts = {}) {
     const at = (i) => `${name}:${lineAt(i)}`;
     const pkey = (schema, table, pol) => `${schemaOf(schema)}.${ident(table)}|${ident(pol)}`;
     let count = 0;
+    const list = [];
     for (const st of statements(code)) {
+      if (!DO_OPEN.test(st.text)) list.push(st);
+      else list.push(...doStatements(st), { ...st, block: true }); // the block itself last, for what EXECUTE switches on
+    }
+    // A policy kept beside one of the same name, when only one of the two can be the real one.
+    // Numbered from 1 with no gaps (they are only ever removed all together), so finding them costs nothing.
+    const alternatives = (key) => {
+      const out = [];
+      while (out.length < MAX_ALTERNATIVES && policies.has(`${key}\u0001${out.length + 1}`)) out.push(`${key}\u0001${out.length + 1}`);
+      return out;
+    };
+    const another = (key) => `${key}\u0001${Math.min(alternatives(key).length + 1, MAX_ALTERNATIVES)}`;
+    for (const st of list) {
       if (++count % 256 === 0 && over()) return;
       const s = st.text;
       const o = orig.slice(st.index, st.index + s.length);
       const lead = s.length - s.trimStart().length;
       const i = st.index + lead;
+      const cond = st.cond === true;
       let m;
-      if ((m = s.match(SQL.createTable))) {
+      if (!st.block && (m = s.match(SQL.createTable))) {
         if (schemaOf(m[1]) !== "public" || /\btemp/i.test(m[0])) continue;
         const table = ident(m[2]);
         if (!created.has(table) || created.get(table).dropped) {
@@ -741,14 +799,17 @@ export function scanFiles(input, opts = {}) {
       }
       if ((m = s.match(SQL.alterRls))) {
         if (schemaOf(m[1]) !== "public") continue;
-        if (m[3].toLowerCase() === "enable") protectedTables.add(ident(m[2]));
-        else protectedTables.delete(ident(m[2]));
+        const table = ident(m[2]);
+        if (m[3].toLowerCase() !== "enable") protectedTables.delete(table), conditionalRls.delete(table);
+        else if (!cond) protectedTables.add(table);
+        else if (!protectedTables.has(table)) conditionalRls.add(table); // a question, not a clean bill
         continue;
       }
       if ((m = s.match(SQL.rename))) {
         const [from, to] = [ident(m[2]), ident(m[3])];
         if (created.has(from)) created.set(to, created.get(from)), created.delete(from);
         if (protectedTables.delete(from)) protectedTables.add(to);
+        if (conditionalRls.delete(from)) conditionalRls.add(to);
         if (privs.has(from)) privs.set(to, privs.get(from)), privs.delete(from);
         // Policies stay on the table under its new name.
         const schema = schemaOf(m[1]);
@@ -768,7 +829,7 @@ export function scanFiles(input, opts = {}) {
             if ((a = act.match(/^add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?("(?:[^"]|"")+"|\w+)\s+("(?:[^"]|"")+"|\w+)/i)) && (/^add\s+column\b/i.test(act) || !COLUMN_SKIP.test(a[1]))) {
               const name = ident(a[1]);
               info.columns = [...info.columns.filter((c) => c.name !== name), { name, type: a[2].replace(/"/g, "").toLowerCase() }];
-            } else if ((a = act.match(/^drop\s+(?:column\s+)?(?:if\s+exists\s+)?("(?:[^"]|"")+"|\w+)/i)) && (/^drop\s+column\b/i.test(act) || !/^constraint$/i.test(a[1]))) {
+            } else if (!cond && (a = act.match(/^drop\s+(?:column\s+)?(?:if\s+exists\s+)?("(?:[^"]|"")+"|\w+)/i)) && (/^drop\s+column\b/i.test(act) || !/^constraint$/i.test(a[1]))) {
               const name = ident(a[1]);
               info.columns = info.columns.filter((c) => c.name !== name);
             } else if ((a = act.match(/^rename\s+(?:column\s+)?("(?:[^"]|"")+"|\w+)\s+to\s+("(?:[^"]|"")+"|\w+)/i)) && !/^constraint$/i.test(a[1])) {
@@ -785,7 +846,9 @@ export function scanFiles(input, opts = {}) {
           if (!mm) continue;
           const table = ident(mm[2]);
           const schema = schemaOf(mm[1]);
+          if (cond) continue;
           if (schema === "public") {
+            conditionalRls.delete(table);
             created.delete(table);
             protectedTables.delete(table);
             privs.delete(table);
@@ -802,7 +865,8 @@ export function scanFiles(input, opts = {}) {
       }
       // Row Level Security switched on at run time.
       // Only an anonymous DO block runs here; a function that does the same may never be called.
-      if (/^\s*do\b/i.test(o) && /\bexecute\b/i.test(o) && /enable\s+row\s+level\s+security/i.test(o)) {
+      if (st.block) {
+        if (!/\bexecute\b/i.test(o) || !/enable\s+row\s+level\s+security/i.test(o)) continue;
         const arr = o.match(/foreach\s+\w+\s+in\s+array\s+(?:array\s*)?\[([^\]]*)\]/i);
         if (arr) {
           // Names in a list: format('%I') keeps their case, a plain || folds it, so both count.
@@ -825,7 +889,11 @@ export function scanFiles(input, opts = {}) {
         const restrictive = /\bas\s+restrictive\b/i.test(rest);
         const roles = (rest.match(/\bto\s+([\w\s,"]+?)(?=\s+(?:using|with)\b|\s*$)/i) || [, "public"])[1].toLowerCase();
         const action = (rest.match(/\bfor\s+(select|insert|update|delete|all)\b/i) || [, "all"])[1].toLowerCase();
-        policies.set(pkey(m[2], m[3], m[1]), { schema: schemaOf(m[2]), table: ident(m[3]), roles, action, using: clause(rest, "using"), check: clause(rest, "with\\s+check"), where: at(i), restrictive });
+        let key = pkey(m[2], m[3], m[1]);
+        if (cond && restrictive) continue;
+        if (cond && policies.has(key)) key = another(key);
+        else if (!cond) for (const k of alternatives(key)) policies.delete(k);
+        policies.set(key, { schema: schemaOf(m[2]), table: ident(m[3]), roles, action, using: clause(rest, "using"), check: clause(rest, "with\\s+check"), where: at(i), restrictive });
         continue;
       }
       if ((m = s.match(SQL.alterPolicy))) {
@@ -839,11 +907,12 @@ export function scanFiles(input, opts = {}) {
         }
         if (!p) continue;
         const roles = rest.match(/\bto\s+([\w\s,"]+?)(?=\s+(?:using|with)\b|\s*$)/i);
-        policies.set(key, { ...p, roles: roles ? roles[1].toLowerCase() : p.roles, using: clause(rest, "using") ?? p.using, check: clause(rest, "with\\s+check") ?? p.check, where: at(i) });
+        policies.set(cond ? another(key) : key, { ...p, roles: roles ? roles[1].toLowerCase() : p.roles, using: clause(rest, "using") ?? p.using, check: clause(rest, "with\\s+check") ?? p.check, where: at(i) });
         continue;
       }
       if ((m = s.match(SQL.dropPolicy))) {
-        policies.delete(pkey(m[2], m[3], m[1]));
+        const key = pkey(m[2], m[3], m[1]);
+        if (!cond) for (const k of [key, ...alternatives(key)]) policies.delete(k);
         continue;
       }
       // Storage buckets made public.
@@ -857,30 +926,34 @@ export function scanFiles(input, opts = {}) {
             const vals = tup[1].split(",").map((v) => v.trim());
             const id = (vals[idIdx] || "").replace(/^'|'$/g, "");
             if (/^(true|'t'|'true')$/i.test(vals[pubIdx] || "")) buckets.set(id, { public: true, where: at(i) });
-            else buckets.set(id, { public: false, where: at(i) });
+            else if (!cond || !buckets.get(id)?.public) buckets.set(id, { public: false, where: at(i) });
           }
         }
         continue;
       }
       if ((m = o.match(/^\s*update\s+storage\.buckets\s+set\s+public\s*=\s*(true|false)\b[\s\S]*?\bwhere\s+(?:id|name)\s*=\s*'([^']+)'/i))) {
-        buckets.set(m[2], { public: m[1].toLowerCase() === "true", where: at(i) });
+        const isPublic = m[1].toLowerCase() === "true";
+        if (isPublic || !cond || !buckets.get(m[2])?.public) buckets.set(m[2], { public: isPublic, where: at(i) });
         continue;
       }
       // Views and functions that run with their owner's rights.
       if ((m = s.match(SQL.createView))) {
         if (schemaOf(m[1]) !== "public") continue;
+        const was = views.get(ident(m[2]));
+        if (cond && was && !was.invoker && INVOKER.test(s)) continue;
         views.set(ident(m[2]), { where: at(i), invoker: INVOKER.test(s), auth: /\bauth\s*\.\s*users\b/i.test(s), materialized: /materialized/i.test(m[0]), revoked: false });
         continue;
       }
       if ((m = s.match(SQL.alterView))) {
         const v = schemaOf(m[1]) === "public" ? views.get(ident(m[2])) : null;
-        if (v && INVOKER.test(m[3])) v.invoker = true;
+        if (!cond && v && INVOKER.test(m[3])) v.invoker = true;
         continue;
       }
       // Table and column privileges for anon and authenticated. PUBLIC is left out: Supabase grants to anon and
       // authenticated by name, so a revoke from PUBLIC alone doesn't stop them reading.
       if ((m = s.match(SQL.grantRevoke))) {
         const grant = m[1].toLowerCase() === "grant";
+        if (cond && !grant) continue;
         const targets = m[3] != null ? (ident(m[3]) === "public" ? [...created.keys()] : []) : schemaOf(m[4]) === "public" ? [ident(m[5])] : [];
         const roles = m[6].split(",").map((r) => ident(r.trim().split(/\s+/)[0] || "")).filter((r) => r === "anon" || r === "authenticated");
         for (const item of splitTop(m[2])) {
@@ -896,11 +969,11 @@ export function scanFiles(input, opts = {}) {
             }
         }
       }
-      if ((m = s.match(SQL.revokeTable))) {
+      if (!cond && (m = s.match(SQL.revokeTable))) {
         const v = schemaOf(m[1]) === "public" ? views.get(ident(m[2])) : null;
         if (v && /anon|public/i.test(m[3])) v.revoked = true;
       }
-      if ((m = revokeFunction(s))) {
+      if (!cond && (m = revokeFunction(s))) {
         const f = schemaOf(m[1]) === "public" ? definers.get(ident(m[2])) : null;
         if (f && /anon|public/i.test(m[3])) f.revoked = true;
         continue;
@@ -947,9 +1020,9 @@ export function scanFiles(input, opts = {}) {
   if (usesSupabase || [...created.keys()].length)
     for (const [rawTable, info] of created) {
       if (protectedTables.has(rawTable) || !usesSupabase) continue;
-      const maybe = dynamic.has(rawTable);
+      const maybe = dynamic.has(rawTable) || conditionalRls.has(rawTable);
       const table = shown(rawTable);
-      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL.` });
+      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${conditionalRls.has(rawTable) ? " (A migration switches it on only under a condition, so check the live database.)" : maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL.` });
     }
 
   const openProfiles = new Map(); // table -> { everyone, where, contact, signedInCheck }
@@ -977,7 +1050,7 @@ export function scanFiles(input, opts = {}) {
       add({ id: `scan:policy-user-metadata:${table}`, severity: "high", where: p.where, title: `A rule on "${table}" trusts user_metadata, which users can change themselves`, why: "user_metadata is written by the user (supabase.auth.updateUser), so a rule that checks it can be passed by anyone who edits their own metadata. Supabase's own Security Advisor flags this as an error (lint 0015).", fix: "Check app_metadata (set only by the server) or a column in your own table instead.", first: null, prompt: `A Row Level Security policy on "${table}" checks user_metadata, which every user can change for themselves. Rewrite it to use app_metadata (which only the server can set) or a roles column in my own table that users can't write, as a new migration. Show me the SQL and how roles get assigned.` });
     // A read rule covers every column. On a table with contact columns, a rule that lets anyone (or any account) read
     // every row hands out those columns too: one finding per table, instead of a line in the question below.
-    if (p.schema === "public" && (p.action === "select" || p.action === "all") && p.using != null && /\b(anon|public|authenticated)\b/.test(p.roles) && protectedTables.has(p.table)) {
+    if (p.schema === "public" && (p.action === "select" || p.action === "all") && p.using != null && /\b(anon|public|authenticated)\b/.test(p.roles) && (protectedTables.has(p.table) || conditionalRls.has(p.table))) {
       const reads = disjuncts(p.using);
       const readAll = reads.some(ALWAYS);
       const readSignedIn = !readAll && reads.some(ANY_SIGNED_IN);
