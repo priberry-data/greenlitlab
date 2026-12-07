@@ -2,9 +2,7 @@
 
 ## Unreleased
 
-- **`scan` now reads the statements inside `DO $$ … $$` blocks.** Until now an always-true rule written that way was missed. In a block with control flow (`IF`, `CASE`, a loop, an exception handler, `RETURN`, `EXIT`) a statement can open access but never counts as closing it. SQL built as text for `EXECUTE` is still not read.
-- A bucket insert with `on conflict do nothing` no longer changes a bucket an earlier migration made.
-- The welcome screen's line is now "Find the leaks before your users do." (it said "Know it's safe before you launch.", which reads as a promise no check can make). The website's title, headline and guides page say the same, and its terminal replay shows v0.6.1.
+- **`scan` now reads the statements inside `DO $$ … $$` blocks.** Until now an always-true rule written that way was missed. What is inside a block can add a finding or raise one, and never removes or lowers one, so a fix written inside `DO` still shows. SQL built as text for `EXECUTE` is still not read.
 
 ## 0.6.1
 

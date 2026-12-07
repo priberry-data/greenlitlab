@@ -509,6 +509,35 @@ const cleanList = (list) => (Array.isArray(list) ? list.map((n) => String(n).rep
 // A tracked .env file sent with no content is reported for review ("scan:env-review", medium), never as a blocker:
 // without its values nobody can tell whether it holds a secret. readFolder always sends the values it can read.
 export function scanFiles(input, opts = {}) {
+  const now = typeof opts.now === "function" ? opts.now : Date.now;
+  const started = now();
+  // Pass one leaves DO blocks unread (only what EXECUTE switches on). If there is one, pass two reads the statements
+  // inside them, and what it finds is added to pass one. So reading a DO block can add a finding or raise one, and
+  // never removes or lowers one: the statements there may be guarded, rolled back or never reached.
+  const base = scanPass(input, opts, null);
+  if (!base.hasDo || base.result.stopped) return base.result;
+  const deadlineMs = typeof opts.deadlineMs === "number" && opts.deadlineMs >= 0 ? opts.deadlineMs : HOSTED_LIMITS.deadlineMs;
+  const left = deadlineMs === Infinity ? Infinity : Math.max(0, deadlineMs - (now() - started));
+  const maxFindings = typeof opts.maxFindings === "number" && opts.maxFindings >= 0 ? opts.maxFindings : HOSTED_LIMITS.maxFindings;
+  return merged(base.result, scanPass(input, { ...opts, deadlineMs: left }, { publicRead: base.publicRead }).result, maxFindings);
+}
+const SEVERITIES = ["critical", "high", "medium", "low", "info"];
+function merged(a, b, maxFindings) {
+  const byId = new Map(a.findings.map((f) => [f.id, f]));
+  let stopped = a.stopped ?? b.stopped;
+  for (const f of b.findings) {
+    const was = byId.get(f.id);
+    if (!was && byId.size >= maxFindings) stopped ??= { reason: "findings", limit: maxFindings };
+    // The second pass's list of public tables already holds the first's.
+    else if (!was || SEVERITIES.indexOf(f.severity) < SEVERITIES.indexOf(was.severity) || (f.tables && f.tables.length > (was.tables?.length ?? 0))) byId.set(f.id, f);
+  }
+  const findings = [...byId.values()].sort((x, y) => SEVERITIES.indexOf(x.severity) - SEVERITIES.indexOf(y.severity));
+  const result = { ...a, findings, truncated: a.truncated || b.truncated || stopped != null };
+  if (stopped) result.stopped = stopped;
+  return result;
+}
+function scanPass(input, opts, doPass) {
+  let hasDo = false;
   const { map: files, skipped: skippedPaths } = normalise(input);
   const nested = (cleanList(opts.nested) ?? []).map((n) => n.replace(/\/+$/, ""));
   const tracked = cleanList(opts.tracked);
@@ -775,7 +804,11 @@ export function scanFiles(input, opts = {}) {
     const list = [];
     for (const st of statements(code)) {
       if (!/^\s*do\b/i.test(st.text)) list.push(st);
-      else list.push(...doStatements(st), { ...st, block: true }); // the block itself last, for what EXECUTE switches on
+      else {
+        hasDo = true;
+        if (doPass) list.push(...doStatements(st));
+        list.push({ ...st, block: true }); // the block itself last, for what EXECUTE switches on
+      }
     }
     // A policy kept beside one of the same name, when only one of the two can be the real one.
     // Numbered from 1 with no gaps (they are only ever removed all together), so finding them costs nothing.
@@ -842,7 +875,7 @@ export function scanFiles(input, opts = {}) {
             } else if ((a = act.match(/^rename\s+(?:column\s+)?("(?:[^"]|"")+"|\w+)\s+to\s+("(?:[^"]|"")+"|\w+)/i)) && !/^constraint$/i.test(a[1])) {
               const [from, to] = [ident(a[1]), ident(a[2])];
               info.columns = cond
-                ? [...info.columns, ...info.columns.filter((c) => c.name === from).map((c) => ({ ...c, name: to }))]
+                ? [...info.columns, ...(info.columns.some((c) => c.name === to) ? [] : info.columns.filter((c) => c.name === from).map((c) => ({ ...c, name: to })))]
                 : info.columns.map((c) => (c.name === from ? { ...c, name: to } : c));
             }
           }
@@ -939,11 +972,9 @@ export function scanFiles(input, opts = {}) {
         const pubIdx = cols.indexOf("public");
         const valuesAt = o.search(/\bvalues\b/i);
         if (valuesAt >= 0 && pubIdx >= 0) {
-          const keeps = /\bon\s+conflict\b[^;]*?\bdo\s+nothing\b/i.test(o);
           for (const tup of o.slice(valuesAt).matchAll(/\(([^()]*)\)/g)) {
             const vals = tup[1].split(",").map((v) => v.trim());
             const id = (vals[idIdx] || "").replace(/^'|'$/g, "");
-            if (keeps && buckets.has(id)) continue;
             if (/^(true|'t'|'true')$/i.test(vals[pubIdx] || "")) buckets.set(id, { public: true, where: at(i) });
             else if (!cond || !buckets.get(id)?.public) buckets.set(id, { public: false, where: at(i) });
           }
@@ -1219,6 +1250,9 @@ export function scanFiles(input, opts = {}) {
     }
   }
 
+  if (doPass)
+    for (const [who, before] of Object.entries(doPass.publicRead))
+      for (const t of before) if (!publicRead[who].some((x) => x.table === t.table)) publicRead[who].push(t);
   for (const [who, list] of Object.entries(publicRead)) {
     if (!list.length) continue;
     const names = list.map((t) => t.table);
@@ -1287,7 +1321,7 @@ export function scanFiles(input, opts = {}) {
   const result = { source: "your project's files", dir: opts.dir ?? null, files: list.length, findings, truncated: truncated || stopped != null, unread, gitUnavailable, nested: nested.filter((n) => reachable(n, nested)) };
   if (stopped) result.stopped = stopped;
   if (skippedPaths.length) result.skippedPaths = skippedPaths;
-  return result;
+  return { result, hasDo, publicRead };
 }
 
 // ---------- .env files

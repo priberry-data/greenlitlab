@@ -1,5 +1,5 @@
-// Statements written inside an anonymous DO block run with the migration, so they count. One that may not run (under
-// IF, a loop, an exception handler or after RETURN) can open access but never closes it.
+// Statements written inside an anonymous DO block run with the migration, so they are read. They can add a finding
+// or raise one, never remove or lower one: any of them may be guarded, rolled back or never reached.
 import test from "node:test";
 import assert from "node:assert";
 import { scanFiles } from "../src/scan-files.mjs";
@@ -39,12 +39,11 @@ test("not counted: a function body, a comment, a string, and SQL built for EXECU
     assert.equal(open(scan(`${NOTES}\n${sql}`)).length, 0, sql);
 });
 
-test("a statement that surely runs closes access", () => {
-  for (const fix of [
-    'do $$ begin drop policy "p" on public.notes; end $$;',
-    `do $$ begin drop policy if exists "p" on public.notes; ${TIGHT}; end $$;`,
-  ])
-    assert.equal(open(scan(`${NOTES}\n${OPEN};`, fix)).length, 0, fix);
+test("a DO block never removes a finding, even when its statement surely runs", () => {
+  for (const fix of ['do $$ begin drop policy "p" on public.notes; end $$;', `do $$ begin drop policy if exists "p" on public.notes; ${TIGHT}; end $$;`])
+    assert.equal(open(scan(`${NOTES}\n${OPEN};`, fix)).length, 1, fix);
+  // A top-level statement still does, whether the rule it removes was written inside DO or not.
+  assert.equal(open(scan(`${NOTES}\ndo $$ begin ${OPEN}; end $$;`, 'drop policy "p" on public.notes;')).length, 0);
 });
 
 test("a statement that may not run never closes access", () => {
@@ -69,13 +68,12 @@ test("a statement that may not run never closes access", () => {
     assert.equal(open(scan(`${NOTES}\n${OPEN};`, fix)).length, 1, fix);
 });
 
-test("Row Level Security: surely on is clear, on under a condition is a question, off is found", () => {
+test("Row Level Security: off inside DO is found; on inside DO does not clear a table", () => {
   const T = "create table public.notes (id int, contact_email text);";
-  assert.equal(found(scan(T, "do $$ begin alter table public.notes enable row level security; end $$;"), "no-rls").length, 0);
-  const maybe = scan(T, "do $$ begin if true then alter table public.notes enable row level security; end if; end $$;", "create policy p on notes for select using (true);");
-  assert.equal(found(maybe, "no-rls")[0].severity, "medium");
-  assert.equal(found(maybe, "open-profile")[0].severity, "high", "the open read rule is still reported");
+  assert.equal(found(scan(T, "do $$ begin alter table public.notes enable row level security; end $$;"), "no-rls")[0].severity, "high");
   assert.equal(found(scan(NOTES, "do $$ begin if true then alter table public.notes disable row level security; end if; end $$;"), "no-rls")[0].severity, "high");
+  const inside = scan("do $$ begin create table public.logs (id int); end $$;");
+  assert.equal(found(inside, "no-rls")[0].severity, "high");
 });
 
 test("a large file of DO blocks is read quickly", () => {
@@ -85,25 +83,27 @@ test("a large file of DO blocks is read quickly", () => {
   assert.ok(Date.now() - t < 20000);
 });
 
-test("buckets, views and renames in a block that may not finish", () => {
-  const bucket = (v, more = "") => `insert into storage.buckets (id, name, public) values ('avatars', 'avatars', ${v}) ${more}`;
-  for (const later of [`${bucket(false)}; exception when unique_violation then null`, bucket(false, "on conflict (id) do nothing")])
-    assert.equal(found(scan(`${bucket(true)};`, `do $$ begin ${later}; end $$;`), "public-bucket").length, 1, later);
-  const view = "create view public.v as select * from public.notes;";
-  const safer = "do $$ begin create view public.v with (security_invoker = on) as select * from public.notes; exception when duplicate_table then null; end $$;";
-  assert.equal(found(scan(NOTES, view, safer), "view-definer").length, 1);
-  const people = "create table public.profiles (id uuid, email text);\nalter table public.profiles enable row level security;\ncreate policy r on profiles for select using (true);";
-  const renamed = scan(people, "do $$ begin if false then alter table public.profiles rename column email to nickname; end if; end $$;");
-  assert.equal(found(renamed, "open-profile")[0].severity, "high");
-  const two = "create table public.a (id int);\nalter table public.a enable row level security;\ncreate table public.b (id int);";
-  assert.equal(found(scan(two, "do $$ begin if false then alter table public.a rename to b; end if; end $$;"), "no-rls:b").length, 1);
+test("what was found with DO blocks unread is still found, at the same severity", () => {
+  const IF = (x) => `do $$ begin if current_setting('app.legacy', true) = 'on' then ${x} end if; end $$;`;
+  const bucket = (id, v) => `insert into storage.buckets (id, name, public) values ('${id}', '${id}', ${v});`;
+  const keeps = (sql, rule, severity) => assert.equal(found(scan(...sql), rule).find((f) => f.severity === severity)?.severity, severity, sql.join("\n"));
+  keeps([IF(bucket("invoices", false)), "create policy r on storage.objects for select using (bucket_id = 'invoices');"], "", "critical");
+  keeps(["do $$ begin create policy a on storage.objects for select to authenticated using (true); end $$;", "create policy b on storage.objects for select using (true);"], "storage-open", "high");
+  keeps(["create view public.v as select id, email from auth.users;", IF("create or replace view public.v as select 1 as id;")], "", "critical");
+  keeps([IF("create table public.profiles (id uuid);"), "create table if not exists public.profiles (id uuid, email text);\nalter table public.profiles enable row level security;\ncreate policy r on profiles for select using (true);"], "open-profile", "high");
+  keeps(["create table public.users_data (id int);", IF("alter table public.users_data rename to users_data_old;"), "drop table if exists public.users_data_old;"], "no-rls", "high");
 });
 
-test("a quoted language name, and a later ALTER POLICY that tightens every copy", () => {
+test("renaming a column back and forth under a condition does not run out of memory", () => {
+  const pair = "alter table public.t rename column a to b; alter table public.t rename column b to a;";
+  const t = Date.now();
+  scan("create table public.t (a text);", `do $$ begin if true then ${pair.repeat(200)} end if; end $$;`);
+  assert.ok(Date.now() - t < 20000);
+});
+
+test("a quoted language name still counts what EXECUTE switches on", () => {
   const T = "create table public.notes (id int);";
   assert.equal(found(scan(T, "do language 'plpgsql' $$ begin execute 'alter table public.notes enable row level security'; end $$;"), "no-rls").length, 0);
-  const copies = scan(`${NOTES}\n${TIGHT};`, `do $$ begin if false then drop policy "p" on public.notes; ${OPEN}; end if; end $$;`, 'alter policy "p" on public.notes using (auth.uid() = id);');
-  assert.equal(open(copies).length, 0);
 });
 
 test("a DO block full of dollar tags that never close is given up on quickly", () => {
