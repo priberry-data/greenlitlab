@@ -112,3 +112,9 @@ test("a DO block full of dollar tags that never close is given up on quickly", (
   scan(`${NOTES}\n${sql}`);
   assert.ok(Date.now() - t < 20000);
 });
+
+test("a very long DO block, and a policy name that looks like an internal copy", () => {
+  assert.equal(scan(`do $$ begin ${"drop table a;".repeat(130000)} end $$;`).truncated, false);
+  const odd = scan(`${NOTES}\ncreate policy "p\u00011" on public.notes for delete using (true);\ndrop policy if exists "p" on public.notes;`);
+  assert.equal(open(odd).length, 1);
+});

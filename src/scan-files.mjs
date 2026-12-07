@@ -519,7 +519,11 @@ export function scanFiles(input, opts = {}) {
   const deadlineMs = typeof opts.deadlineMs === "number" && opts.deadlineMs >= 0 ? opts.deadlineMs : HOSTED_LIMITS.deadlineMs;
   const left = deadlineMs === Infinity ? Infinity : Math.max(0, deadlineMs - (now() - started));
   const maxFindings = typeof opts.maxFindings === "number" && opts.maxFindings >= 0 ? opts.maxFindings : HOSTED_LIMITS.maxFindings;
-  return merged(base.result, scanPass(input, { ...opts, deadlineMs: left }, { publicRead: base.publicRead }).result, maxFindings);
+  try {
+    return merged(base.result, scanPass(input, { ...opts, deadlineMs: left }, { publicRead: base.publicRead }).result, maxFindings);
+  } catch {
+    return { ...base.result, truncated: true };
+  }
 }
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 function merged(a, b, maxFindings) {
@@ -806,7 +810,7 @@ function scanPass(input, opts, doPass) {
       if (!/^\s*do\b/i.test(st.text)) list.push(st);
       else {
         hasDo = true;
-        if (doPass) list.push(...doStatements(st));
+        if (doPass) for (const inner of doStatements(st)) list.push(inner);
         list.push({ ...st, block: true }); // the block itself last, for what EXECUTE switches on
       }
     }
@@ -814,7 +818,7 @@ function scanPass(input, opts, doPass) {
     // Numbered from 1 with no gaps (they are only ever removed all together), so finding them costs nothing.
     const alternatives = (key) => {
       const out = [];
-      while (out.length < MAX_ALTERNATIVES && policies.has(`${key}\u0001${out.length + 1}`)) out.push(`${key}\u0001${out.length + 1}`);
+      while (doPass && out.length < MAX_ALTERNATIVES && policies.has(`${key}\u0001${out.length + 1}`)) out.push(`${key}\u0001${out.length + 1}`);
       return out;
     };
     const another = (key) => `${key}\u0001${Math.min(alternatives(key).length + 1, MAX_ALTERNATIVES)}`;
@@ -875,7 +879,7 @@ function scanPass(input, opts, doPass) {
             } else if ((a = act.match(/^rename\s+(?:column\s+)?("(?:[^"]|"")+"|\w+)\s+to\s+("(?:[^"]|"")+"|\w+)/i)) && !/^constraint$/i.test(a[1])) {
               const [from, to] = [ident(a[1]), ident(a[2])];
               info.columns = cond
-                ? [...info.columns, ...(info.columns.some((c) => c.name === to) ? [] : info.columns.filter((c) => c.name === from).map((c) => ({ ...c, name: to })))]
+                ? [...info.columns, ...(info.columns.length >= 1600 || info.columns.some((c) => c.name === to) ? [] : info.columns.filter((c) => c.name === from).map((c) => ({ ...c, name: to })))]
                 : info.columns.map((c) => (c.name === from ? { ...c, name: to } : c));
             }
           }
@@ -1251,8 +1255,10 @@ function scanPass(input, opts, doPass) {
   }
 
   if (doPass)
-    for (const [who, before] of Object.entries(doPass.publicRead))
-      for (const t of before) if (!publicRead[who].some((x) => x.table === t.table)) publicRead[who].push(t);
+    for (const [who, before] of Object.entries(doPass.publicRead)) {
+      const have = new Set(publicRead[who].map((x) => x.table));
+      for (const t of before) if (!have.has(t.table)) publicRead[who].push(t);
+    }
   for (const [who, list] of Object.entries(publicRead)) {
     if (!list.length) continue;
     const names = list.map((t) => t.table);
