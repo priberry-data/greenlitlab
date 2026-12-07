@@ -43,14 +43,20 @@ test("a statement that surely runs closes access", () => {
   for (const fix of [
     'do $$ begin drop policy "p" on public.notes; end $$;',
     `do $$ begin drop policy if exists "p" on public.notes; ${TIGHT}; end $$;`,
-    'do $$ begin begin perform 1; exception when others then null; end; drop policy "p" on public.notes; end $$;',
-    'do $$ begin if true then null; end if; drop policy "p" on public.notes; end $$;',
   ])
     assert.equal(open(scan(`${NOTES}\n${OPEN};`, fix)).length, 0, fix);
 });
 
 test("a statement that may not run never closes access", () => {
   for (const fix of [
+    'do $$ begin begin perform 1; exception when others then null; end; drop policy "p" on public.notes; end $$;',
+    'do $$ begin if true then null; end if; drop policy "p" on public.notes; end $$;',
+    `do $$ begin ${TIGHT}; exception when duplicate_object then null; end $$;`,
+    'do $$ begin create policy "q" on public.notes for select using (auth.uid() = id); drop policy "p" on public.notes; exception when duplicate_object then null; end $$;',
+    'do $$ begin perform 1; exception when others then begin perform 2; end; drop policy "p" on public.notes; end $$;',
+    'do $$ <<b>> begin if exists (select 1) then exit b; end if; drop policy "p" on public.notes; end $$;',
+    'do $$ declare r int; begin if false then for r in select case when true then 1 end loop null; end loop; drop policy "p" on public.notes; end if; end $$;',
+    'do $$ begin if false then alter policy "p" on public.notes rename to "q"; end if; end $$; drop policy if exists "q" on public.notes;',
     'do $$ begin if false then drop policy "p" on public.notes; end if; end $$;',
     `do $$ begin if not exists (select 1) then ${TIGHT}; end if; end $$;`,
     'do $$ begin if false then alter policy "p" on public.notes using (false); end if; end $$;',
@@ -74,6 +80,34 @@ test("Row Level Security: surely on is clear, on under a condition is a question
 
 test("a large file of DO blocks is read quickly", () => {
   const sql = Array.from({ length: 4000 }, (_, i) => `do $$ begin if not exists (select 1) then create policy "p${i % 7}" on public.notes for select using (auth.uid() = id); end if; end $$;`).join("\n");
+  const t = Date.now();
+  scan(`${NOTES}\n${sql}`);
+  assert.ok(Date.now() - t < 20000);
+});
+
+test("buckets, views and renames in a block that may not finish", () => {
+  const bucket = (v, more = "") => `insert into storage.buckets (id, name, public) values ('avatars', 'avatars', ${v}) ${more}`;
+  for (const later of [`${bucket(false)}; exception when unique_violation then null`, bucket(false, "on conflict (id) do nothing")])
+    assert.equal(found(scan(`${bucket(true)};`, `do $$ begin ${later}; end $$;`), "public-bucket").length, 1, later);
+  const view = "create view public.v as select * from public.notes;";
+  const safer = "do $$ begin create view public.v with (security_invoker = on) as select * from public.notes; exception when duplicate_table then null; end $$;";
+  assert.equal(found(scan(NOTES, view, safer), "view-definer").length, 1);
+  const people = "create table public.profiles (id uuid, email text);\nalter table public.profiles enable row level security;\ncreate policy r on profiles for select using (true);";
+  const renamed = scan(people, "do $$ begin if false then alter table public.profiles rename column email to nickname; end if; end $$;");
+  assert.equal(found(renamed, "open-profile")[0].severity, "high");
+  const two = "create table public.a (id int);\nalter table public.a enable row level security;\ncreate table public.b (id int);";
+  assert.equal(found(scan(two, "do $$ begin if false then alter table public.a rename to b; end if; end $$;"), "no-rls:b").length, 1);
+});
+
+test("a quoted language name, and a later ALTER POLICY that tightens every copy", () => {
+  const T = "create table public.notes (id int);";
+  assert.equal(found(scan(T, "do language 'plpgsql' $$ begin execute 'alter table public.notes enable row level security'; end $$;"), "no-rls").length, 0);
+  const copies = scan(`${NOTES}\n${TIGHT};`, `do $$ begin if false then drop policy "p" on public.notes; ${OPEN}; end if; end $$;`, 'alter policy "p" on public.notes using (auth.uid() = id);');
+  assert.equal(open(copies).length, 0);
+});
+
+test("a DO block full of dollar tags that never close is given up on quickly", () => {
+  const sql = "do $$ begin perform 1 " + Array.from({ length: 100000 }, (_, i) => `$a${i}$`).join(" ");
   const t = Date.now();
   scan(`${NOTES}\n${sql}`);
   assert.ok(Date.now() - t < 20000);

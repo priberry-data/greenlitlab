@@ -252,12 +252,15 @@ function statements(code) {
   return out;
 }
 // The SQL statements inside an anonymous DO block, which runs as the migration does. Each comes with `cond`: true when
-// it sits under IF, CASE, a loop, an exception handler or after a RETURN, so it may never run. A statement that may
-// not run can open access (it is counted) but never closes it. SQL passed to EXECUTE is a string and isn't read.
+// the block has any control flow (IF, CASE, a loop, an exception handler, RETURN or EXIT), so a statement may never
+// run, or may be rolled back. Such a statement can open access (it is counted) but never closes it. Judged for the
+// whole block: working out which statement each branch covers is where a closed door gets reported that is open.
+// SQL passed to EXECUTE is a string and isn't read.
 const MAX_ALTERNATIVES = 20;
-const DO_OPEN = /^\s*do\s+(?:language\s+\w+\s+)?(\$(?:[A-Za-z_]\w*)?\$)/i;
-const PL_TOKEN = /"(?:[^"]|"")*"|\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$|>>|[()]|[A-Za-z_]\w*/g;
+const DO_OPEN = /^\s*do\s+(?:language\s+(?:\w+|'[^']*'|"[^"]*")\s+)?(\$(?:[A-Za-z_]\w*)?\$)/i;
+const PL_TOKEN = /"(?:[^"]|"")*"|\$(?:[A-Za-z_]\w*)?\$|>>|[()]|[A-Za-z_]\w*/g;
 const PL_BEFORE = new Set([null, "begin", "then", "else", "loop", ">>"]);
+const PL_FLOW = /^(if|case|exception|return|exit|continue)$/;
 const PL_SQL = /^(create|alter|drop|grant|revoke|insert|update|truncate)$/;
 function doStatements(st) {
   const open = st.text.match(DO_OPEN);
@@ -265,15 +268,21 @@ function doStatements(st) {
   const close = st.text.lastIndexOf(open[1]);
   const body = st.text.slice(open[0].length, close >= open[0].length ? close : st.text.length);
   const out = [];
-  let nest = 0;
-  let handler = false;
-  let left = false;
+  let flow = false;
+  const token = new RegExp(PL_TOKEN);
   for (const part of statements(body)) {
-    if (/^\s*end(?:\s+(?!(?:if|loop|case)\b)\w+)?\s*$/i.test(part.text)) handler = false;
     let prev = null;
     let depth = 0;
-    for (const m of part.text.matchAll(PL_TOKEN)) {
+    token.lastIndex = 0;
+    for (let m; (m = token.exec(part.text)); ) {
       const t = m[0].toLowerCase();
+      if (t[0] === "$") {
+        const end = part.text.indexOf(m[0], token.lastIndex);
+        if (end < 0) break; // never closed: the rest is one string, and looking again from each tag would take minutes
+        token.lastIndex = end + m[0].length;
+        prev = ")";
+        continue;
+      }
       if (t === "(") depth++;
       else if (t === ")") depth--;
       if (depth > 0 || t === ")") {
@@ -281,18 +290,15 @@ function doStatements(st) {
         continue;
       }
       const first = PL_BEFORE.has(prev);
-      if (prev === "end" && (t === "if" || t === "loop" || t === "case")) nest--;
-      else if (t === "loop" || (first && (t === "if" || t === "case"))) nest++;
-      else if (first && t === "exception") handler = true;
-      else if (first && t === "return") left = true;
+      if (t === "loop" || (first && PL_FLOW.test(t))) flow = true;
       else if (first && PL_SQL.test(t)) {
-        out.push({ text: part.text.slice(m.index), index: st.index + open[0].length + part.index + m.index, cond: nest > 0 || handler || left });
+        out.push({ text: part.text.slice(m.index), index: st.index + open[0].length + part.index + m.index });
         break;
       }
       prev = t;
     }
   }
-  return out;
+  return out.map((s) => ({ ...s, cond: flow }));
 }
 // The text inside the parentheses that open at `from` (which must point at "(").
 function parens(s, from) {
@@ -768,7 +774,7 @@ export function scanFiles(input, opts = {}) {
     let count = 0;
     const list = [];
     for (const st of statements(code)) {
-      if (!DO_OPEN.test(st.text)) list.push(st);
+      if (!/^\s*do\b/i.test(st.text)) list.push(st);
       else list.push(...doStatements(st), { ...st, block: true }); // the block itself last, for what EXECUTE switches on
     }
     // A policy kept beside one of the same name, when only one of the two can be the real one.
@@ -807,6 +813,7 @@ export function scanFiles(input, opts = {}) {
       }
       if ((m = s.match(SQL.rename))) {
         const [from, to] = [ident(m[2]), ident(m[3])];
+        if (cond && created.has(to)) continue; // it may not run, and the table already there keeps its own state
         if (created.has(from)) created.set(to, created.get(from)), created.delete(from);
         if (protectedTables.delete(from)) protectedTables.add(to);
         if (conditionalRls.delete(from)) conditionalRls.add(to);
@@ -834,7 +841,9 @@ export function scanFiles(input, opts = {}) {
               info.columns = info.columns.filter((c) => c.name !== name);
             } else if ((a = act.match(/^rename\s+(?:column\s+)?("(?:[^"]|"")+"|\w+)\s+to\s+("(?:[^"]|"")+"|\w+)/i)) && !/^constraint$/i.test(a[1])) {
               const [from, to] = [ident(a[1]), ident(a[2])];
-              info.columns = info.columns.map((c) => (c.name === from ? { ...c, name: to } : c));
+              info.columns = cond
+                ? [...info.columns, ...info.columns.filter((c) => c.name === from).map((c) => ({ ...c, name: to }))]
+                : info.columns.map((c) => (c.name === from ? { ...c, name: to } : c));
             }
           }
         }
@@ -902,17 +911,25 @@ export function scanFiles(input, opts = {}) {
         const rest = o.slice(m[0].length);
         const ren = rest.match(SQL.renameTo);
         if (ren) {
-          if (p) policies.set(pkey(m[2], m[3], ren[1]), p), policies.delete(key);
+          const to = pkey(m[2], m[3], ren[1]);
+          // A rename that may not run leaves the policy under both names.
+          if (p && !(cond && policies.has(to))) {
+            policies.set(to, p);
+            if (!cond) policies.delete(key);
+          }
           continue;
         }
         if (!p) continue;
         const roles = rest.match(/\bto\s+([\w\s,"]+?)(?=\s+(?:using|with)\b|\s*$)/i);
-        policies.set(cond ? another(key) : key, { ...p, roles: roles ? roles[1].toLowerCase() : p.roles, using: clause(rest, "using") ?? p.using, check: clause(rest, "with\\s+check") ?? p.check, where: at(i) });
+        const altered = (q) => ({ ...q, roles: roles ? roles[1].toLowerCase() : q.roles, using: clause(rest, "using") ?? q.using, check: clause(rest, "with\\s+check") ?? q.check, where: at(i) });
+        if (cond) policies.set(another(key), altered(p));
+        else for (const k of [key, ...alternatives(key)]) policies.set(k, altered(policies.get(k)));
         continue;
       }
       if ((m = s.match(SQL.dropPolicy))) {
         const key = pkey(m[2], m[3], m[1]);
-        if (!cond) for (const k of [key, ...alternatives(key)]) policies.delete(k);
+        // Dropping a restrictive policy opens access, so that counts even when it may not run.
+        if (!cond || policies.get(key)?.restrictive) for (const k of [key, ...alternatives(key)]) policies.delete(k);
         continue;
       }
       // Storage buckets made public.
@@ -922,9 +939,11 @@ export function scanFiles(input, opts = {}) {
         const pubIdx = cols.indexOf("public");
         const valuesAt = o.search(/\bvalues\b/i);
         if (valuesAt >= 0 && pubIdx >= 0) {
+          const keeps = /\bon\s+conflict\b[^;]*?\bdo\s+nothing\b/i.test(o);
           for (const tup of o.slice(valuesAt).matchAll(/\(([^()]*)\)/g)) {
             const vals = tup[1].split(",").map((v) => v.trim());
             const id = (vals[idIdx] || "").replace(/^'|'$/g, "");
+            if (keeps && buckets.has(id)) continue;
             if (/^(true|'t'|'true')$/i.test(vals[pubIdx] || "")) buckets.set(id, { public: true, where: at(i) });
             else if (!cond || !buckets.get(id)?.public) buckets.set(id, { public: false, where: at(i) });
           }
