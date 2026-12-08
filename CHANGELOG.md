@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.2
 
 - **`scan` now reads the statements inside `DO $$ … $$` blocks.** Until now an always-true rule written that way was missed. What is inside a block can add a finding or raise one, and never removes or lowers one, so a fix written inside `DO` still shows. SQL built as text for `EXECUTE` is still not read.
+- Because a block with any condition or error handler never closes access, a view, function or rule that is created and then locked inside the same kind of block can be reported although it is closed. If you see that, check the live database, or write the lock as a plain statement.
+- The welcome screen's line is now "Find the leaks before your users do." (it said "Know it's safe before you launch.", which reads as a promise no check can make). The website's title, headline and guides page say the same.
 
 ## 0.6.1
 
