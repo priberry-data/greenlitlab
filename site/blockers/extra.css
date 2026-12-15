@@ -24,3 +24,9 @@
 .works-logos li:only-child svg,.works-logos li>svg:only-child{height:19px}
 @media (max-width:640px){.window .out{white-space:pre-wrap;overflow-wrap:anywhere}}
 @media (max-width:700px){.man{grid-template-columns:minmax(0,1fr)}.man dt{white-space:normal;overflow-wrap:anywhere}}
+.toolchain{list-style:none;padding:0;margin:.5em 0 1em}
+.toolchain li{margin:.4em 0;overflow-wrap:anywhere}
+.toolchain code{white-space:normal}
+.toolchain .sev-critical{color:var(--bad)}
+.toolchain .sev-high{color:var(--warn)}
+.toolchain .sev-medium{color:var(--fg)}
