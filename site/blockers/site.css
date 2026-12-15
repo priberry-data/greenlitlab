@@ -51,7 +51,7 @@ main{max-width:var(--max);margin:0 auto;padding:0 20px}
 /* Hero */
 .hero{padding:44px 0 24px}
 .boot{font-size:12.5px;line-height:1.7;margin-bottom:36px;white-space:pre;overflow:hidden}
-@media (max-width:640px){.boot .x{display:none}}
+@media (max-width:640px){.boot .x{display:none}.boot{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible}}
 h1{margin:0}
 .banner{display:block;width:min(640px,100%);height:auto;filter:drop-shadow(0 0 7px rgba(255,90,78,.35))}
 .tagline{font-size:clamp(18px,2.6vw,26px);color:var(--hi);text-shadow:var(--glow);margin:28px 0 18px}
@@ -208,6 +208,8 @@ h3.sub{margin-top:8px}
   .out{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;padding:14px}
   .run .out{padding:6px 0 0;white-space:pre;overflow-wrap:normal;font-size:11.5px}
 }
+/* Narrow phones: long button labels wrap instead of pushing the page sideways. */
+@media (max-width:400px){.key{white-space:normal}}
 
 /* Tare: a shorter word, so a smaller banner; and the receipt block. */
 .banner{width:min(400px,100%)}
