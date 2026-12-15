@@ -28,7 +28,7 @@
 <a class="skip" href="#main">skip to content</a>
 
 <header class="bar" role="banner">
-  <a class="home" href="./" aria-label="launch blockers home"><span class="logo" aria-hidden="true">■</span>launch blockers<span class="dim ver"> <!--v-->0.2.8<!--/v--></span></a>
+  <a class="home" href="./" aria-label="launch blockers home"><span class="logo" aria-hidden="true">■</span>launch blockers<span class="dim ver"> <!--v-->0.2.10<!--/v--></span></a>
   <nav aria-label="Sections">
     <a href="#patterns"><kbd>1</kbd>patterns</a>
     <a href="#guard"><kbd>2</kbd>guard</a>
@@ -45,7 +45,7 @@
 <main id="main">
 
 <section class="hero" aria-labelledby="hero-title">
-  <pre class="boot dim" aria-hidden="true">launch-blockers v<!--v-->0.2.8<!--/v--> · (c) 2026 priberry
+  <pre class="boot dim" aria-hidden="true">launch-blockers v<!--v-->0.2.10<!--/v--> · (c) 2026 priberry
 patterns ............... <!--n-->19<!--/n--><span class="x">  each one on the public record</span>
 sources ................ linked<span class="x">  incidents, studies and the platforms' own rules</span>
 network ................ off<span class="x">  nothing is sent or downloaded at deploy time</span>
@@ -178,7 +178,7 @@ Firebase emulator before deploying.</pre>
   <div class="faq">
     <details><summary>Does my code get uploaded?</summary><p>No. Everything runs on your computer. Names in <code>.env</code> files are read, never values.</p></details>
     <details><summary>Does it work with Lovable or Bolt, where I don't use a terminal?</summary><p>Yes, through the playbook: each pattern's fix prompt is written to paste into your builder. To check the live app from outside, use <a href="https://greenlit.priberry.com">Greenlit</a>, our free grade for AI-built apps.</p></details>
-    <details><summary>Which coding agents does the guard work with?</summary><p>The deploy guard is for Claude Code today, on macOS, Linux and Windows (tested with Node 20 and 24 on every push). The skill is also written to <code>.agents/skills</code>, which Codex, Cursor, Gemini CLI and Copilot read, and <code>launch-blockers check</code> works anywhere Node 20 runs, including CI (exit code 1 when blocked).</p></details>
+    <details><summary>Which coding agents does the guard work with?</summary><p>The deploy guard is for Claude Code today, on macOS, Linux and Windows (tested with Node 20 and 24 on every push). The skill is also written to <code>.agents/skills</code>, which Codex, Cursor, Gemini CLI and Copilot read, and <code>launch-blockers check</code> works anywhere Node 20 runs, including CI (exit code 1 when blocked). On GitHub, the <a href="#start">GitHub Action</a> runs it on every pull request.</p></details>
     <details><summary>Can I check someone else's app?</summary><p>No. Check only what you own. The live check reads only what the app's own public key can reach, and still, only point it at your own app.</p></details>
     <details><summary>How do I add a pattern?</summary><p>Open an issue with a public link: an incident write-up, a study or the platform's own documentation. Patterns go in only with a source anyone can read.</p></details>
     <details><summary>Who makes this?</summary><p><a href="https://priberry.com">Priberry</a>. The scanning is <a href="https://github.com/priberry-data/greenlitlab">Greenlit</a>'s project scan. Apache-2.0.</p></details>
@@ -202,7 +202,20 @@ Firebase emulator before deploying.</pre>
     <dt><span class="p">$</span> <span data-copy>npx greenlitlab yourapp.com --mine</span></dt>
     <dd>The live check, for your own app.</dd>
   </dl>
-  <p class="dim">Version <!--v-->0.2.8<!--/v-->. Tell us what breaks: <a href="mailto:hello@priberry.com?subject=launch%20blockers">hello@priberry.com</a> · <a href="https://github.com/priberry-data/launch-blockers/issues">github issues</a></p>
+  <p class="big">On GitHub, on every push and pull request:</p>
+<pre class="out"><span data-copy># .github/workflows/launch-blockers.yml
+name: Launch Blockers
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: priberry-data/launch-blockers@v0</span></pre>
+  <p>The step fails when the check answers BLOCKED, and the job summary lists each blocker with its file, line and fix. Add <code>with: path: apps/web</code> for another folder, or <code>fail-on: never</code> to report without failing. It runs one exact launch-blockers version from npm, needs no token, and your code isn't uploaded. <a href="https://github.com/priberry-data/launch-blockers#github-action">More in the README</a>.</p>
+  <p class="dim">Version <!--v-->0.2.10<!--/v-->. Tell us what breaks: <a href="mailto:hello@priberry.com?subject=launch%20blockers">hello@priberry.com</a> · <a href="https://github.com/priberry-data/launch-blockers/issues">github issues</a></p>
 </section>
 
 </main>
