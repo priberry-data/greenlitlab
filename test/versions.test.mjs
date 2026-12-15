@@ -15,3 +15,9 @@ test("server.json versions equal package.json", () => {
 test(".claude-plugin/plugin.json version equals package.json", () => {
   assert.equal(read(".claude-plugin/plugin.json").version, read("package.json").version);
 });
+
+test(".mcp.json runs the exact released version, never an unpinned npx", () => {
+  const { version } = read("package.json");
+  const args = read(".mcp.json").mcpServers.greenlit.args;
+  assert.ok(args.includes(`greenlitlab@${version}`), `.mcp.json args ${JSON.stringify(args)}`);
+});
