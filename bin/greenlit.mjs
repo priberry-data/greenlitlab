@@ -31,7 +31,9 @@ Before you launch, three more that look where no outside check can:
   npx greenlitlab scan [folder]        read your project's files for rules that let everyone in
   npx greenlitlab advisor results.json Supabase's own Security Advisor, in plain words with fix prompts
 
-Run it again after a fix: it shows what got fixed. In the browser: https://greenlit.priberry.com`;
+Run it again after a fix: it shows what got fixed. In the browser: https://greenlit.priberry.com
+The scan report ends with one line about Priberry Cloud; PRIBERRY_NO_TIPS=1 leaves it out.`;
+const CLOUD_TIP = "Run this check on every pull request: priberry.com/cloud";
 
 let opt, positionals;
 try {
@@ -73,7 +75,11 @@ if (opt.version) {
   }
   const finish = (r, heading, extra) => {
     if (opt.json) console.log(JSON.stringify(r, null, 2));
-    else console.log(renderList(heading, r.findings, { color, ...extra }));
+    else {
+      console.log(renderList(heading, r.findings, { color, ...extra }));
+      // One line about Priberry Cloud after the scan report only (never with --json). PRIBERRY_NO_TIPS=1 turns it off.
+      if (extra?.tip && (!process.env.PRIBERRY_NO_TIPS || process.env.PRIBERRY_NO_TIPS === "0")) console.log(color ? `\x1b[2m${CLOUD_TIP}\x1b[0m` : CLOUD_TIP);
+    }
     if (failOn && r.findings.some((f) => SEVERITY[f.severity] >= SEVERITY[failOn])) process.exitCode = 1;
     // Nothing found in files that couldn't all be read is not a pass.
     else if (failOn && extra?.partial) {
@@ -87,7 +93,7 @@ if (opt.version) {
       const r = codeScan(positionals[1] || ".");
       const { notFullyChecked } = await import("../src/plain.mjs");
       const partial = notFullyChecked(r);
-      finish(r, `Greenlit scan · ${r.dir} · ${r.files} files read`, { partial, empty: "Nothing found in the patterns Greenlit knows. This is not a full code review.", footer: "Read on your computer; nothing was sent anywhere. Names in .env files were read, never values.\nThis finds known mistakes by pattern. It can't see the live database: for that, run npx greenlitlab <your app> --mine" });
+      finish(r, `Greenlit scan · ${r.dir} · ${r.files} files read`, { partial, tip: true, empty: "Nothing found in the patterns Greenlit knows. This is not a full code review.", footer: "Read on your computer; nothing was sent anywhere. Names in .env files were read, never values.\nThis finds known mistakes by pattern. It can't see the live database: for that, run npx greenlitlab <your app> --mine" });
     } else if (positionals[0] === "advisor") {
       const { fromAdvisor, ADVISOR_HOW } = await import("../src/advisor.mjs");
       const file = positionals[1];

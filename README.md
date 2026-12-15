@@ -69,6 +69,8 @@ With `--fail-on <level>`, `scan` exits with 1 when it finds anything at that lev
 
 `scan` reads migrations statement by statement, in order. It also reads the statements inside a `DO $$ … $$` block, which can add a finding but never remove one, because they may be guarded, rolled back or never reached: a fix written that way still shows, so write fixes as plain statements or check the live database. SQL built as text for `EXECUTE` isn't read, so a policy created, dropped or changed that way doesn't count. Rules changed in the Supabase dashboard never show up in files: check the live app with `--mine`.
 
+The `scan` report ends with one line about Priberry Cloud: `Run this check on every pull request: priberry.com/cloud`. It is never in `--json` output and never changes the exit code. To leave it out, set `PRIBERRY_NO_TIPS=1` (there is no `--quiet` flag).
+
 The last result for each app is kept in `~/.greenlit/sites/` (grade, finding ids and titles only, never keys) so the next run can show what changed.
 
 ## In Claude, Cursor, VS Code and other agents

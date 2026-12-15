@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3
+
+- **`scan` ends its report with one line about Priberry Cloud:** "Run this check on every pull request: priberry.com/cloud". Only the scan's own report shows it: never `--json`, `--prompt`, `advisor`, `questions` or the grade of a live app, and it never changes the exit code. It has no colour when the output isn't a terminal. Set `PRIBERRY_NO_TIPS=1` to leave it out. Greenlit has no `--quiet` flag.
+- `scan --json` is byte for byte what 0.6.2 printed (test/cloud-tip.test.mjs compares it with 0.6.2's output for a fixed project). Proof the new tests check the change: run against 0.6.2's `bin/greenlit.mjs`, three of the four fail (the line missing, and the default-on control in the other two); with the change all four pass.
+
 ## 0.6.2
 
 - **`scan` now reads the statements inside `DO $$ … $$` blocks.** Until now an always-true rule written that way was missed. What is inside a block can add a finding or raise one, and never removes or lowers one, so a fix written inside `DO` still shows. SQL built as text for `EXECUTE` is still not read.

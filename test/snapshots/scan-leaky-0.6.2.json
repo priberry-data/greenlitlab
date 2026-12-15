@@ -1,0 +1,49 @@
+{
+  "source": "your project's files",
+  "dir": "<dir>",
+  "files": 4,
+  "findings": [
+    {
+      "id": "scan:public-secret:VITE_OPENAI_API_KEY",
+      "severity": "critical",
+      "where": "src/ai.ts:1",
+      "title": "The secret VITE_OPENAI_API_KEY is named so it ships to the browser",
+      "why": "Anything whose name starts with a public prefix (VITE_, NEXT_PUBLIC_ and the like) is copied into the JavaScript every visitor downloads. A secret there is public.",
+      "fix": "Rename it without the public prefix and use it only in backend code.",
+      "first": "Treat this key as leaked if the app has ever been deployed with it: revoke it and make a new one.",
+      "prompt": "My project has a secret named VITE_OPENAI_API_KEY. The public prefix means it is built into the frontend, where anyone can read it. Rename it without the prefix, move every use of it into backend code (an edge function or server route) that checks the user is signed in, and confirm it no longer appears anywhere in the frontend build. List the files you changed."
+    },
+    {
+      "id": "scan:no-rls:profiles",
+      "severity": "high",
+      "where": "supabase/migrations/20260101_init.sql:1",
+      "title": "The table \"profiles\" is created without Row Level Security",
+      "why": "No migration turns Row Level Security on for it. If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)",
+      "fix": "Add: alter table public.profiles enable row level security; plus a policy for the owner.",
+      "first": null,
+      "prompt": "My migrations create the table \"profiles\" but never enable Row Level Security on it. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL."
+    },
+    {
+      "id": "scan:public-read:everyone",
+      "severity": "medium",
+      "where": "supabase/migrations/20260101_init.sql:4",
+      "tables": [
+        {
+          "table": "messages",
+          "where": "supabase/migrations/20260101_init.sql:4",
+          "people": false,
+          "known": true
+        }
+      ],
+      "title": "1 table can be read in full by everyone",
+      "why": "messages. Each has a policy whose condition is simply \"true\". That is fine for a public list such as products or courses, and a leak for anything about people.",
+      "fix": "Go through the list: keep the ones that are meant to be public, and limit the rest to the row's owner.",
+      "first": null,
+      "prompt": "These tables in my database have a read policy that lets anyone on the internet read every row: messages. Go through them one by one and tell me, for each, whether it holds anything about a specific person (names, emails, messages, payments, activity). Change nothing yet. Then list the ones you would restrict to the row's owner, and wait for my OK."
+    }
+  ],
+  "truncated": false,
+  "unread": [],
+  "gitUnavailable": true,
+  "nested": []
+}
