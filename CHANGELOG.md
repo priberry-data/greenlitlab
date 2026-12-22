@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.4
 
 - **`scan` of a folder with no code no longer says "Nothing found".** It says nothing was checked, and `--fail-on` exits with 3, so a wrong folder in CI can't pass.
 

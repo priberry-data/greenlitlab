@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "greenlit": { "command": "npx", "args": ["-y", "greenlitlab@0.6.3", "mcp"] }
+    "greenlit": { "command": "npx", "args": ["-y", "greenlitlab@0.6.4", "mcp"] }
   }
 }
