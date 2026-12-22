@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`scan` of a folder with no code no longer says "Nothing found".** It says nothing was checked, and `--fail-on` exits with 3, so a wrong folder in CI can't pass.
+
 ## 0.6.3
 
 - **`scan` ends its report with one line about Priberry Cloud:** "Run this check on every pull request: priberry.com/cloud". Only the scan's own report shows it: never `--json`, `--prompt`, `advisor`, `questions` or the grade of a live app, and it never changes the exit code. It has no colour when the output isn't a terminal. Set `PRIBERRY_NO_TIPS=1` to leave it out. Greenlit has no `--quiet` flag.

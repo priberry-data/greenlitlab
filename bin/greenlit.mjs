@@ -92,7 +92,8 @@ if (opt.version) {
       const { codeScan } = await import("../src/scan.mjs");
       const r = codeScan(positionals[1] || ".");
       const { notFullyChecked } = await import("../src/plain.mjs");
-      const partial = notFullyChecked(r);
+      // An empty or wrong folder is not a pass.
+      const partial = r.files === 0 ? "No code files were found in this folder, so nothing was checked." : notFullyChecked(r);
       finish(r, `Greenlit scan · ${r.dir} · ${r.files} files read`, { partial, tip: true, empty: "Nothing found in the patterns Greenlit knows. This is not a full code review.", footer: "Read on your computer; nothing was sent anywhere. Names in .env files were read, never values.\nThis finds known mistakes by pattern. It can't see the live database: for that, run npx greenlitlab <your app> --mine" });
     } else if (positionals[0] === "advisor") {
       const { fromAdvisor, ADVISOR_HOW } = await import("../src/advisor.mjs");
