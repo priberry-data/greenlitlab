@@ -81,6 +81,7 @@ where n.nspname = 'public' and p.prosecdef;</code></pre>
   <p>Each one should check <code>auth.uid()</code> itself, move out of the <code>public</code> schema, or stop being callable from the API:</p>
 <pre><code>revoke execute on function public.your_function(uuid) from public, anon, authenticated;
 grant execute on function public.your_function(uuid) to authenticated; -- only if signed-in users need it</code></pre>
+  <p><strong>Look at your access rules first.</strong> If a rule calls the function (many apps have a <code>has_role</code> like this), everyone that rule applies to needs to keep <code>execute</code>, or the table answers them with &ldquo;permission denied for function&rdquo;. Add <code>to authenticated</code> to those rules before you take the function away from visitors. If one rule lets in visitors as well, such as <code>published or has_role(&hellip;)</code>, split it in two.</p>
   <p>Write the argument types your function has in the brackets. All three names matter. Postgres lets everyone (<code>public</code>) call a new function, and Supabase also gives <code>anon</code> and <code>authenticated</code> a permission of their own, so taking away only one of them leaves the function open. <a href="/guides/supabase-functions/">More on that.</a> See who can still call each one:</p>
 <pre><code>select p.oid::regprocedure as function,
   has_function_privilege('anon', p.oid, 'execute') as anyone,
