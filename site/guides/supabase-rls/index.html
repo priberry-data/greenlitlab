@@ -36,7 +36,7 @@
   <p class="eyebrow">Guide · Supabase</p>
   <h1>How to check your Supabase RLS before launch</h1>
   <p class="lede">If your app was built with Lovable, Bolt or another AI builder on Supabase, your database key is in your website's JavaScript. That is normal. It also means Row Level Security is the only thing deciding what a stranger can read. Here is how to check it in about ten minutes.</p>
-  <p class="meta">Updated 18 November 2026</p>
+  <p class="meta">Updated 25 December 2026</p>
 
   <h2>Why the key being public is fine, and RLS is not optional</h2>
   <p>Supabase gives your app a public key (the <code>anon</code> or <code>sb_publishable_</code> key). Anyone who opens your site can copy it from the browser and call your database directly, without your app's screens in the way. What they get back is decided by RLS policies on each table.</p>
@@ -81,7 +81,7 @@ where n.nspname = 'public' and p.prosecdef;</code></pre>
   <p>Each one should check <code>auth.uid()</code> itself, move out of the <code>public</code> schema, or stop being callable from the API:</p>
 <pre><code>revoke execute on function public.your_function(uuid) from public, anon, authenticated;
 grant execute on function public.your_function(uuid) to authenticated; -- only if signed-in users need it</code></pre>
-  <p>Write the argument types your function has in the brackets. All three names matter. Postgres lets everyone (<code>public</code>) call a new function, and Supabase also gives <code>anon</code> and <code>authenticated</code> a permission of their own, so taking away only one of them leaves the function open. See who can still call each one:</p>
+  <p>Write the argument types your function has in the brackets. All three names matter. Postgres lets everyone (<code>public</code>) call a new function, and Supabase also gives <code>anon</code> and <code>authenticated</code> a permission of their own, so taking away only one of them leaves the function open. <a href="/guides/supabase-functions/">More on that.</a> See who can still call each one:</p>
 <pre><code>select p.oid::regprocedure as function,
   has_function_privilege('anon', p.oid, 'execute') as anyone,
   has_function_privilege('authenticated', p.oid, 'execute') as signed_in

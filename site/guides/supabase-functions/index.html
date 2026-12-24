@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Is your Supabase function still open after revoke? · Greenlit</title>
+<meta name="description" content="Taking a database function away from public leaves it open on Supabase. Why that happens, the query that shows who can still call it, and the fix.">
+<link rel="canonical" href="https://greenlit.priberry.com/guides/supabase-functions/">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Greenlit">
+<meta property="og:title" content="Is your Supabase function still open after revoke?">
+<meta property="og:description" content="One query shows which of your database functions a stranger can still call.">
+<meta property="og:url" content="https://greenlit.priberry.com/guides/supabase-functions/">
+<meta property="og:image" content="https://greenlit.priberry.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css?v=0.4.5">
+<link rel="stylesheet" href="/guide.css?v=3">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Is your Supabase function still open after revoke?", "description": "Taking a database function away from public leaves it open on Supabase. Why that happens, the query that shows who can still call it, and the fix.", "url": "https://greenlit.priberry.com/guides/supabase-functions/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/supabase-functions/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "RELEASE-DATE"}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="mark" href="/" aria-label="Greenlit home">greenl<span class="i">ı</span>t</a>
+  <nav aria-label="Sections">
+    <a href="/guides/">Guides</a>
+    <a href="/">Check your app</a>
+    <a class="gh" href="https://github.com/priberry-data/greenlitlab">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<article class="guide">
+  <p class="eyebrow">Guide · Supabase</p>
+  <h1>You took the function away from public. Anyone can still call it.</h1>
+  <p class="lede">On Supabase, <code>revoke execute … from public</code> looks like a lock and isn't one. A new function has two doors, and that line closes one of them. Here is the query that shows which of your functions a stranger can call today, and the fix.</p>
+  <p class="meta">Updated RELEASE-DATE</p>
+
+  <h2>See who can call what</h2>
+  <p>Open the SQL editor in your Supabase project and run this. It only reads.</p>
+<pre><code>select p.oid::regprocedure as function,
+  has_function_privilege('anon', p.oid, 'execute') as anyone,
+  has_function_privilege('authenticated', p.oid, 'execute') as signed_in
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.prosecdef
+  and p.prorettype &lt;&gt; 'trigger'::regtype
+order by anyone desc, signed_in desc;</code></pre>
+  <p>It lists the functions marked <code>security definer</code>. Those matter most: they run with their owner's rights, so your Row Level Security rules don't apply inside them.</p>
+  <ul>
+    <li><b>anyone = true:</b> a visitor who never signed in can call it with the public key in your website.</li>
+    <li><b>signed_in = true:</b> anyone with an account can. If your app has open sign-up, that is anyone who wants to.</li>
+  </ul>
+
+  <h2>Why the revoke didn't work</h2>
+  <p>Two different rules hand out permission when a function is created:</p>
+  <ol>
+    <li><b>Postgres</b> lets everybody call it. In SQL, everybody is called <code>public</code>.</li>
+    <li><b>Supabase</b> also gives <code>anon</code> (visitors), <code>authenticated</code> (signed-in users) and <code>service_role</code> (your server) a permission of their own.</li>
+  </ol>
+  <p>So <code>from public</code> alone leaves the second one, and <code>from anon</code> alone leaves the first. Supabase describes both in <a href="https://supabase.com/docs/guides/api/securing-your-api">its guide to securing your API</a>. Its 2026 change that stops new <b>tables</b> being exposed by default doesn't change this for functions.</p>
+
+  <h2>The fix</h2>
+  <p>Name all three, then give back only what you need. Use your function's own argument types in the brackets.</p>
+<pre><code>-- only your server may call it
+revoke execute on function public.your_function(uuid) from public, anon, authenticated;
+grant execute on function public.your_function(uuid) to service_role;
+
+-- or: signed-in users may call it, visitors may not
+revoke execute on function public.your_function(uuid) from public, anon;
+grant execute on function public.your_function(uuid) to authenticated;</code></pre>
+  <p>Before you close one, check that nothing needs it: a function used inside a Row Level Security rule must stay callable by whoever the rule applies to. Then run the query at the top again.</p>
+
+  <h2>Three ways it opens again</h2>
+  <ul>
+    <li><b>Drop and create.</b> <code>create or replace</code> keeps a function's permissions. <code>drop function</code> followed by <code>create function</code> starts from the open defaults, so the revoke has to come after it, every time.</li>
+    <li><b>A new argument.</b> A function with one more argument is a different function, with its own open permissions. The old one may still be there too.</li>
+    <li><b>Two functions with one name.</b> A revoke closes the one whose argument types it lists. The query above shows each on its own row.</li>
+  </ul>
+
+  <h2>Closed for later functions too</h2>
+  <p>To make new functions start closed, change both defaults once. This affects only functions created afterwards by the same database role, and each one you do want to open then needs its own <code>grant</code>.</p>
+<pre><code>alter default privileges for role postgres in schema public
+  revoke execute on functions from anon, authenticated;
+alter default privileges for role postgres
+  revoke execute on functions from public;</code></pre>
+  <p>The second line has no <code>in schema public</code> on purpose: Postgres ignores it there.</p>
+
+  <h2>How common is it?</h2>
+  <p>In December 2026 we ran the database migrations of 32 public apps built with AI that had tried to lock at least one of these functions. In 13 of them, at least one was still callable without signing in when the last migration had run. In some, the function itself refuses callers with no account, so nothing leaks. In others it doesn't. We read the code only, never the live apps, and 32 is too few to give a rate for all apps.</p>
+
+  <h2>Check it from your code</h2>
+  <p>Greenlit reads your migrations and follows every grant and revoke in order. Since version 0.6.5 it tells you when a revoke missed a door:</p>
+<pre><code>npx greenlitlab@0.6.5 scan</code></pre>
+  <p>A change made by hand in the Supabase dashboard isn't in your files, so the query at the top has the last word.</p>
+
+<section class="cta">
+    <h2>See what a stranger sees</h2>
+    <p>Paste your app's address. You get a grade from A to F, every problem in plain words, and a prompt to paste into your builder to fix each one. Free, no sign-up.</p>
+    <a class="go" href="/">Check your app</a>
+  </section>
+
+  <section class="more">
+    <p><b>More guides</b></p>
+    <ul>
+      <li><a href="/guides/supabase-rls/">How to check your Supabase RLS before launch</a></li>
+      <li><a href="/guides/lovable-app-security/">Is my Lovable app secure? A checklist before launch</a></li>
+      <li><a href="/guides/leaked-api-key/">I leaked an API key in my frontend. What now?</a></li>
+    </ul>
+  </section>
+  <h2>What we found in real apps</h2>
+  <ul>
+    <li><a href="https://priberry.com/research/lovable-open-tables/">Which tables Lovable apps leave open</a></li>
+    <li><a href="https://priberry.com/research/v0-open-tables/">How many v0 apps on Supabase would leave personal data open</a></li>
+    <li><a href="https://priberry.com/research/v0-loose-database-scripts/">When a table’s lock depends on which scripts were run</a></li>
+    <li><a href="https://priberry.com/research/signed-in-is-not-a-lock/">Why “signed in” is not a lock</a></li>
+  </ul>
+</article>
+</main>
+
+<footer class="foot wrap">
+  <span class="mark small">greenl<span class="i">ı</span>t</span>
+  <span>Made by <a href="https://priberry.com">Priberry</a>, the crash-test lab for AI agents. Also: <a href="/blockers/">Launch Blockers</a>, the documented leaks, checked before you deploy · <a href="https://priberry.com/rolelock/">Rolelock</a>, can your users raise their own role · <a href="https://priberry.com/meterlock/">Meterlock</a>, can a stranger run up your AI bill · <a href="https://priberry.com/data-map/">Data Map</a>, what personal data does your app hold, and who can read it · <a href="https://priberry.com/package-guard/">Package Guard</a>, is that package real, and is it malware · <a href="https://priberry.com/snapshot/">Snapshot</a>, if your database vanished, could you get it back · <a href="https://crumple.priberry.com">Crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">Tare</a>, what your agent wastes · <a href="https://markos.priberry.com">MarkOS</a>, an AI exec team on your own computer.</span>
+  <span><a href="/">Greenlit</a> · <a href="/blockers/">Launch Blockers</a> · <a href="/blockers/key-panic/">Key Panic</a> · <a href="https://priberry.com/research/">Research</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
+</footer>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a18f85d41ea64b02bb47e6ca80b4f81c"}'></script>
+</body>
+</html>
