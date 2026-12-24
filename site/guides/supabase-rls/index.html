@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css?v=0.4.5">
 <link rel="stylesheet" href="/guide.css?v=3">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How to check your Supabase RLS before launch", "description": "Row Level Security is the only thing between strangers and your Supabase data. Five checks, with the SQL to run, for tables, policies, views and storage.", "url": "https://greenlit.priberry.com/guides/supabase-rls/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/supabase-rls/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How to check your Supabase RLS before launch", "description": "Row Level Security is the only thing between strangers and your Supabase data. Five checks, with the SQL to run, for tables, policies, views and storage.", "url": "https://greenlit.priberry.com/guides/supabase-rls/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/supabase-rls/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-25"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -79,7 +79,14 @@ using ((select auth.uid()) = user_id);</code></pre>
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.prosecdef;</code></pre>
   <p>Each one should check <code>auth.uid()</code> itself, move out of the <code>public</code> schema, or stop being callable from the API:</p>
-<pre><code>revoke execute on function public.your_function from anon, authenticated;</code></pre>
+<pre><code>revoke execute on function public.your_function(uuid) from public, anon, authenticated;
+grant execute on function public.your_function(uuid) to authenticated; -- only if signed-in users need it</code></pre>
+  <p>Write the argument types your function has in the brackets. All three names matter. Postgres lets everyone (<code>public</code>) call a new function, and Supabase also gives <code>anon</code> and <code>authenticated</code> a permission of their own, so taking away only one of them leaves the function open. See who can still call each one:</p>
+<pre><code>select p.oid::regprocedure as function,
+  has_function_privilege('anon', p.oid, 'execute') as anyone,
+  has_function_privilege('authenticated', p.oid, 'execute') as signed_in
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.prosecdef;</code></pre>
 
   <h2>5. Storage buckets</h2>
   <p>A <b>public</b> bucket serves every file to anyone who has the link. That suits logos and product photos, not ID documents, invoices or private uploads. Open <b>Storage</b>, check which buckets are public, and make private any bucket holding things people uploaded about themselves. For every bucket, public or private, policies on <code>storage.objects</code> decide who can list, upload, overwrite and delete files (and, for private buckets, download them), so read them with the same eye as step 2.</p>
