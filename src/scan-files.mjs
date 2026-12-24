@@ -1352,6 +1352,13 @@ function scanPass(input, opts, doPass) {
     else if (v.materialized)
       add({ id: `scan:matview-exposed:${view}`, severity: "medium", where: v.where, title: `The materialized view "${view}" has no Row Level Security`, why: "Materialized views can't have Row Level Security. If it's in the public schema, the app's public key can read all of it (Supabase lint 0016).", fix: "Move it to a private schema, or revoke select from anon and authenticated.", first: null, prompt: `My materialized view "${view}" is in the public schema, and materialized views can't have Row Level Security. Tell me what it contains. If any of it is private, move it to a private schema or revoke select on it from anon and authenticated, in a new migration.` });
   }
+  // Access rules that call a function need their readers to keep EXECUTE on it: take it from anon alone, and every table
+  // with such a rule answers a visitor with "permission denied for function". Who those rules apply to decides the fix.
+  const rulesCalling = (name) => {
+    const call = new RegExp(`(?:^|[^\\w".]|\\bpublic"?\\s*\\.\\s*)"?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"?\\s*\\(`, "i");
+    const rules = [...policies.values()].filter((p) => call.test(`${p.using ?? ""} ${p.check ?? ""}`));
+    return { any: rules.length > 0, visitors: rules.filter((p) => /\b(anon|public)\b/.test(p.roles)) };
+  };
   const inLoop = [];
   for (const [rawFn, overloads] of functions.byName) {
     const fn = shown(rawFn);
@@ -1364,13 +1371,32 @@ function scanPass(input, opts, doPass) {
     }
     const sql = f.dynamicSql ? " It also builds SQL from text at run time, so a caller may be able to run any query (lint 0031)." : "";
     const sqlPrompt = f.dynamicSql ? ". It also runs SQL built from text: rewrite that part without dynamic SQL, or with format('%I', …) and a fixed list of allowed names" : "";
+    const rules = rulesCalling(rawFn);
+    const onTables = [...new Set(rules.visitors.map((p) => shown(p.table)))];
+    const some = `${onTables.slice(0, 3).map((t) => `"${t}"`).join(", ")}${onTables.length > 3 ? ` and ${onTables.length - 3} more` : ""}`;
+    // Two warnings that belong with every version of the fix.
+    const path = "sets search_path = '' and writes every table in it with its schema (public.name)";
+    const elsewhere = "First look for anything that calls it for people who would lose it: an access rule (policy), a view, a column default, or my app's own code. Those would fail with \"permission denied for function\", so tell me what you find and change them in the same migration.";
+    const inRules = rules.visitors.length
+      ? {
+          why: ` Your access rules call it too, on ${some}, and those rules cover visitors: revoke it on its own and visitors get an error from ${onTables.length > 1 ? "those tables" : "that table"} instead of rows.`,
+          fix: "Limit the access rules that call it to signed-in users first, then revoke execute from anon and public.",
+          steps: `My access rules (policies) call it, on ${some}, so revoking it on its own would break those tables for visitors. Write one new migration, in this order. 1) Find every policy that calls it. Give each one that applies to everyone or to anon the line "to authenticated". If a policy also lets visitors in, such as (published = true or ${fn}(...)), split it in two: one for visitors without the function, one for signed-in users with it. 2) Revoke execute on it from public and anon, and grant execute to authenticated. 3) With create or replace (dropping it would reset its permissions), make it one that ${path}, and keep it SECURITY DEFINER${sqlPrompt}. Look for a view, a column default or app code that calls it for visitors as well. Then compare what a visitor who isn't signed in can read before and after: it must be the same. Show me the SQL.`,
+        }
+      : rules.any
+        ? {
+            why: " Your access rules for signed-in users call it too, so signed-in users have to keep it.",
+            fix: "Revoke execute from anon and public, and keep it for authenticated: your access rules need it.",
+            steps: `My access rules (policies) for signed-in users call it, so authenticated must keep it. Write a new migration that revokes execute on it from public and anon, grants execute to authenticated, ${path}, and keeps it SECURITY DEFINER${sqlPrompt}. ${elsewhere} Show me the SQL.`,
+          }
+        : null;
     if (f.cut.size) {
       const left = f.anon ? "anon" : "PUBLIC";
       const forUsers = f.given.has("authenticated");
-      add({ id: `scan:definer-function:${fn}`, severity: forUsers && !f.dynamicSql ? "medium" : "high", where: f.where, title: `Anyone can still call "${fn}": the revoke missed ${left}`, why: `${f.anon ? "A migration takes the function away from PUBLIC, but Supabase also gives anon (every visitor) a permission of its own on each new function, and that one is still there." : "A migration takes the function away from anon, but PUBLIC still has it, and that includes anon."} It's SECURITY DEFINER, so it skips Row Level Security.${sql}`, fix: `Revoke execute from ${f.anon ? "anon by name" : "public"} too.`, first: null, prompt: `My function "${fn}" was meant to be closed to visitors, but the revoke missed ${left}: Supabase gives anon its own execute permission, separate from PUBLIC. Write a new migration that revokes execute on it from public${forUsers ? " and anon, and grants it to authenticated" : ", anon and authenticated, and grants it to service_role only"}${sqlPrompt}. Check my other functions for the same gap: list every function in public where has_function_privilege('anon', oid, 'execute') is true. Show me the SQL.` });
+      add({ id: `scan:definer-function:${fn}`, severity: forUsers && !f.dynamicSql ? "medium" : "high", where: f.where, title: `Anyone can still call "${fn}": the revoke missed ${left}`, why: `${f.anon ? "A migration takes the function away from PUBLIC, but Supabase also gives anon (every visitor) a permission of its own on each new function, and that one is still there." : "A migration takes the function away from anon, but PUBLIC still has it, and that includes anon."} It's SECURITY DEFINER, so it skips Row Level Security.${inRules?.why ?? ""}${sql}`, fix: rules.visitors.length ? inRules.fix : `Revoke execute from ${f.anon ? "anon by name" : "public"} too.`, first: null, prompt: `My function "${fn}" was meant to be closed to visitors, but the revoke missed ${left}: Supabase gives anon its own execute permission, separate from PUBLIC. ${inRules ? inRules.steps.replace(/ Show me the SQL\.$/, "") : `Write a new migration that revokes execute on it from public${forUsers ? " and anon, and grants it to authenticated" : ", anon and authenticated, and grants it to service_role only"}${sqlPrompt}. ${elsewhere}`} Check my other functions for the same gap: list every function in public where has_function_privilege('anon', oid, 'execute') is true. Show me the SQL.` });
       continue;
     }
-    add({ id: `scan:definer-function:${fn}`, severity: f.dynamicSql ? "high" : "medium", where: f.where, title: `The function "${fn}" runs with full rights and anyone can call it`, why: `It's SECURITY DEFINER in the public schema, so it skips Row Level Security, and Supabase lets the public key call public functions unless execute is revoked (lint 0028).${sql}`, fix: "Revoke execute from anon and public, or make it SECURITY INVOKER.", first: null, prompt: `My function "${fn}" is SECURITY DEFINER in the public schema, so anyone with the public key can call it and it ignores Row Level Security. Write a new migration that revokes execute on it from public and anon (grant it only to authenticated if needed), sets search_path = '', and makes it check auth.uid() itself${sqlPrompt}. Show me the SQL.` });
+    add({ id: `scan:definer-function:${fn}`, severity: f.dynamicSql ? "high" : "medium", where: f.where, title: `The function "${fn}" runs with full rights and anyone can call it`, why: `It's SECURITY DEFINER in the public schema, so it skips Row Level Security, and Supabase lets the public key call public functions unless execute is revoked (lint 0028).${inRules?.why ?? ""}${sql}`, fix: inRules?.fix ?? "Revoke execute from anon and public, or make it SECURITY INVOKER.", first: null, prompt: `My function "${fn}" is SECURITY DEFINER in the public schema, so anyone with the public key can call it and it ignores Row Level Security. ${inRules?.steps ?? `Write a new migration that revokes execute on it from public and anon (grant it only to authenticated if needed), ${path}, and makes it check auth.uid() itself${sqlPrompt}. ${elsewhere} Show me the SQL.`}` });
   }
   if (inLoop.length) {
     const many = inLoop.length > 1;

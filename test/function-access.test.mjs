@@ -119,3 +119,33 @@ test("a long revoke is read quickly", () => {
   titles(fn("f"), `revoke execute on function ${many} from public, anon;`, `revoke execute on function f(${"a(".repeat(100000)} from anon;`);
   assert.ok(Date.now() - t < 2000);
 });
+
+// 25 Dec 2026: on 100 public apps, the old advice (revoke from anon, nothing else) made 60 tables in 13 apps unreadable for
+// visitors, because their access rules call the function. A rule needs its readers to hold EXECUTE on what it calls.
+test("a function that access rules call: the fix keeps those rules working", () => {
+  const T = "create table public.posts (id uuid, published boolean); alter table public.posts enable row level security;";
+  const one = (...more) => scan(`${T}\n${fn("is_boss")}`, ...more)[0];
+  const forAll = one(`create policy a on public.posts for all using (public.is_boss(auth.uid()));`);
+  assert.match(forAll.why, /access rules call it too, on "posts", and those rules cover visitors/);
+  assert.match(forAll.fix, /^Limit the access rules that call it to signed-in users first/);
+  assert.match(forAll.prompt, /1\) Find every policy.*"to authenticated".*split it in two.*2\) Revoke execute.*keep it SECURITY DEFINER/s);
+  assert.doesNotMatch(forAll.fix + forAll.prompt, /INVOKER/);
+  assert.match(one(`create policy a on posts using ("is_boss"(auth.uid()) or published);`).fix, /^Limit the access rules/);
+  assert.match(one(`create policy a on posts for insert to anon with check (is_boss(auth.uid()));`).fix, /^Limit the access rules/);
+  const signedIn = one(`create policy a on posts for select to authenticated using (is_boss(auth.uid()));`);
+  assert.match(signedIn.fix, /keep it for authenticated/);
+  const closed = one(`create policy a on posts using (is_boss(auth.uid()));`, "revoke execute on function public.is_boss(uuid) from public;");
+  assert.match(closed.title, /the revoke missed anon/);
+  assert.match(closed.prompt, /in this order.*Check my other functions for the same gap/s);
+  assert.doesNotMatch(closed.prompt, /service_role only/);
+});
+
+test("a function no rule calls: the usual fix, with a warning to look first", () => {
+  for (const other of ["using (this_is_boss(auth.uid()))", "using (auth.is_boss(auth.uid()))", "using (is_boss)"]) {
+    const f = scan(`create table posts (id uuid); ${fn("is_boss")}`, `create policy a on posts ${other};`)[0];
+    assert.match(f.fix, /^Revoke execute from anon and public/, other);
+    assert.match(f.prompt, /writes every table in it with its schema.*First look for anything that calls it/s);
+  }
+  const dropped = scan(`create table posts (id uuid); ${fn("is_boss")} create policy a on posts using (is_boss(id));`, "drop policy a on posts;")[0];
+  assert.match(dropped.fix, /^Revoke execute from anon/);
+});
