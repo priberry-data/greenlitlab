@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.5
+
+- **Finds functions their own migration failed to lock.** On Supabase a new function can be called by the public in two ways: Postgres gives it to PUBLIC, and Supabase gives it to `anon` by name. `revoke … from public` alone leaves the second one, and `from anon` alone leaves the first. `scan` used to take either as closed. It now says "Anyone can still call …: the revoke missed anon" (or PUBLIC): **high** when the function was meant for the server only, **medium** when it was meant for signed-in users.
+- **No longer says "anyone can call it" about functions that are closed.** Permissions now follow Postgres: `create or replace` keeps them, `drop` and `create` starts again, two argument lists are two functions, and `alter default privileges`, `on all functions in schema`, several functions in one `revoke`, `security invoker`, `set schema` and `rename` are read.
+- **A block that locks functions in a loop** (`execute format('revoke …')`) is one low finding that asks you to check, because the files don't show which functions it reached.
+- A function taken from PUBLIC and then given to `anon` by name is a decision, so it isn't reported.
+- How we checked: we ran the migrations of 216 public AI-built apps in a real Postgres and asked it who may call each function. 0.6.4 said "anyone can call it" 156 times when nobody outside could, in 8 apps; 0.6.5 never does. It names 683 functions that really are open, up from 651, and leaves another 20 to the "check this block" note. It also names 156 functions we couldn't confirm either way, because that app's migrations didn't all run.
+
 ## 0.6.4
 
 - **`scan` of a folder with no code no longer says "Nothing found".** It says nothing was checked, and `--fail-on` exits with 3, so a wrong folder in CI can't pass.

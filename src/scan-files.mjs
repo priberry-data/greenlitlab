@@ -111,26 +111,169 @@ const SQL = {
   alterView: new RegExp(String.raw`^\s*alter\s+view\s+(?:if\s+exists\s+)?${IDENT}\s+set\s*\(([^)]*)\)`, "i"),
   grantRevoke: new RegExp(String.raw`^\s*(grant|revoke)\s+(?:grant\s+option\s+for\s+)?([\s\S]+?)\s+on\s+(?:all\s+tables\s+in\s+schema\s+(${NAME})|(?:table\s+)?${IDENT})\s+(?:to|from)\s+([\w\s,"]+)`, "i"),
   revokeTable: new RegExp(String.raw`^\s*revoke\s+[\w\s,]*?\bon\s+(?:table\s+)?${IDENT}\s+from\s+([\w\s,]+)`, "i"),
-  revokeHead: /^\s*revoke\s+(?:all|execute)\b/i,
-  onFunction: /\bon\s+function\s+/gi,
   identHere: new RegExp(IDENT, "y"),
-  fromRoles: /\bfrom\s+([\w\s,]+)/gi,
   createFunction: new RegExp(String.raw`^\s*create\s+(?:or\s+replace\s+)?function\s+${IDENT}`, "i"),
 };
-// revoke … on function <name> … from <roles>: [whole, schema, name, roles], or null. Each search starts where the
-// last one ended, so a long statement is read once (one regex with two lazy gaps took seconds on a 1 MB statement).
-function revokeFunction(s) {
-  if (!SQL.revokeHead.test(s)) return null;
-  SQL.onFunction.lastIndex = 0;
-  for (let on; (on = SQL.onFunction.exec(s)); ) {
-    SQL.identHere.lastIndex = on.index + on[0].length;
-    const id = SQL.identHere.exec(s);
-    if (!id) continue;
-    SQL.fromRoles.lastIndex = SQL.identHere.lastIndex;
-    const from = SQL.fromRoles.exec(s);
-    return from ? [s.slice(0, from.index + from[0].length), id[1], id[2], from[1]] : null;
+// ---------- who may call a function
+// Supabase gives every new function in "public" two permissions: Postgres's own (PUBLIC, everyone) and a grant of its own
+// to anon, authenticated and service_role. Taking one away leaves the other: "revoke … from public" is the usual mistake
+// (https://supabase.com/docs/guides/api/securing-your-api). CREATE OR REPLACE keeps a function's permissions.
+const TYPE_ALIAS = { int: "integer", int4: "integer", int8: "bigint", int2: "smallint", bool: "boolean", varchar: "character varying", char: "character", timestamptz: "timestamp with time zone", "timestamp without time zone": "timestamp", timetz: "time with time zone", float8: "double precision", float: "double precision", float4: "real", decimal: "numeric" };
+const TYPE_WORDS = /^(double|character|timestamp|time|bit|interval|national)$/;
+// The argument types of "(p_id uuid, note text default 'x')", one plain name each; names, defaults and lengths dropped.
+function argTypes(list) {
+  const parts = [];
+  let depth = 0;
+  let last = 0;
+  for (let i = 0; i <= list.length; i++) {
+    const c = list[i];
+    if (c === "(" || c === "[") depth++;
+    else if (c === ")" || c === "]") depth--;
+    else if (i === list.length || (c === "," && depth === 0)) {
+      parts.push(list.slice(last, i));
+      last = i + 1;
+    }
   }
-  return null;
+  const out = [];
+  for (const raw of parts) {
+    let t = raw.trim().toLowerCase().split(/\s+default\s|:?=/)[0].replace(/"/g, "").replace(/\(\s*[\d\s,]*\)/g, "").trim();
+    if (!t || /^out\s/.test(t)) continue;
+    const w = t.replace(/^(?:in|inout|variadic)\s+/, "").split(/\s+/);
+    if (w.length > 1 && !TYPE_WORDS.test(w[0]) && !/^(?:\[\]|array)/.test(w[1])) w.shift();
+    t = w.join(" ").replace(/\s*(?:\[\s*\]|\sarray)+/, "[]").replace(/^\w+\.(?=\w)/, "");
+    const base = t.replace(/\[\]$/, "");
+    out.push((TYPE_ALIAS[base] ?? base) + (t.endsWith("[]") ? "[]" : ""));
+  }
+  return out;
+}
+// "public.a(int), b(text)" from `at`: [{ schema, name, args }], args null when no list is given. Reads forward only.
+function functionList(s, at) {
+  const out = [];
+  for (let i = at; out.length < 500; ) {
+    SQL.identHere.lastIndex = i;
+    const id = SQL.identHere.exec(s);
+    if (!id) break;
+    i = SQL.identHere.lastIndex;
+    while (/\s/.test(s[i] ?? "")) i++;
+    let args = null;
+    if (s[i] === "(") {
+      const inner = parens(s, i);
+      if (inner === null) break;
+      args = argTypes(inner);
+      i += inner.length + 2;
+    }
+    out.push({ schema: id[1], name: id[2], args });
+    while (/\s/.test(s[i] ?? "")) i++;
+    if (s[i] !== ",") return { list: out, end: i };
+    i++;
+    while (/\s/.test(s[i] ?? "")) i++;
+  }
+  return { list: out, end: at };
+}
+const FN_PRIV = /^\s*(grant|revoke)\s+(?:grant\s+option\s+for\s+)?(all(?:\s+privileges)?|execute)\s+on\s+(?:(?:function|routine)\s+|all\s+(?:functions|routines)\s+in\s+schema\s+([\w",\s]+?)\s+(?=(?:to|from)\s))/i;
+const FN_DEFAULTS = /^\s*alter\s+default\s+privileges\s+(?:for\s+(?:role|user)\s+([\w",\s]+?)\s+)?(?:in\s+schema\s+([\w",\s]+?)\s+)?(grant|revoke)\s+(?:all(?:\s+privileges)?|execute)\s+on\s+(?:functions|routines)\s+(?:to|from)\s+([\w",\s]+)/i;
+const FN_ALTER = /^\s*alter\s+(?:function|routine)\s+/i;
+const FN_DROP = /^\s*drop\s+(?:function|routine)\s+(?:if\s+exists\s+)?/i;
+const RETURNS_TRIGGER = /\breturns\s+(?:"?pg_catalog"?\s*\.\s*)?"?(?:event_)?trigger\b/i;
+const roleSet = (text) => new Set(text.toLowerCase().replace(/"/g, "").split(/[\s,]+/));
+class FunctionAccess {
+  constructor() {
+    this.byName = new Map(); // name -> overloads
+    this.defaults = { pub: true, anon: true };
+  }
+  all() {
+    return [...this.byName.values()].flat();
+  }
+  find({ schema, name, args }) {
+    if (schemaOf(schema) !== "public") return [];
+    const fs = this.byName.get(ident(name)) ?? [];
+    if (!args || fs.length < 2) return fs;
+    const key = args.join(",");
+    const same = fs.filter((f) => f.args.join(",") === key);
+    return same.length ? same : fs.filter((f) => f.args.length === args.length);
+  }
+  create(id, args, replace, info) {
+    const name = ident(id);
+    const fs = this.byName.get(name) ?? [];
+    const old = fs.find((f) => f.args.join(",") === args.join(","));
+    if (old && replace) return void Object.assign(old, info);
+    this.byName.set(name, [...fs.filter((f) => f !== old), { name, args, ...info, ...this.defaults, cut: new Set(), given: new Set(), looped: new Set(), loop: null }]);
+  }
+  // `dump`: GRANT ALL, one role at a time, is how a database dump prints what was already there, not a decision.
+  set(fs, on, dump, roles) {
+    for (const f of fs) {
+      for (const [role, key] of [["public", "pub"], ["anon", "anon"]]) if (roles.has(role)) (f[key] = on), on ? (f.cut.delete(role), f.looped.delete(role)) : f.cut.add(role);
+      if (on) for (const r of roles) (r !== "anon" || !dump) && f.given.add(r);
+      else for (const r of roles) f.given.delete(r);
+    }
+  }
+  // One statement. True when it was about functions' permissions.
+  read(s, cond) {
+    let m;
+    if ((m = FN_PRIV.exec(s))) {
+      const on = m[1].toLowerCase() === "grant";
+      let fs;
+      let rest;
+      if (m[3]) {
+        fs = roleSet(m[3]).has("public") ? this.all() : [];
+        rest = s.slice(m[0].length);
+      } else {
+        const l = functionList(s, m[0].length);
+        fs = l.list.flatMap((x) => this.find(x));
+        rest = s.slice(l.end);
+      }
+      const to = /^\s*(?:to|from)\s+([\w",\s]+)/i.exec(rest);
+      if (to && (on || !cond)) this.set(fs, on, /^all/i.test(m[2]), roleSet(to[1].replace(/\b(?:with\s+grant\s+option|granted\s+by\s+\w+|cascade|restrict)\b/gi, " ")));
+      return true;
+    }
+    if ((m = FN_DEFAULTS.exec(s))) {
+      if (cond || (m[1] && !roleSet(m[1]).has("postgres"))) return true;
+      const roles = roleSet(m[4]);
+      const on = m[3].toLowerCase() === "grant";
+      // Supabase's grant to anon belongs to the schema and Postgres's to PUBLIC to the whole database: each goes only where it is.
+      if (m[2] && roleSet(m[2]).has("public") && roles.has("anon")) this.defaults.anon = on;
+      if (!m[2] && roles.has("public")) this.defaults.pub = on;
+      return true;
+    }
+    if ((m = FN_DROP.exec(s))) {
+      if (!cond) for (const x of functionList(s, m[0].length).list) for (const f of this.find(x)) this.byName.set(f.name, this.byName.get(f.name).filter((y) => y !== f));
+      return true;
+    }
+    if ((m = FN_ALTER.exec(s))) {
+      const l = functionList(s, m[0].length);
+      const rest = s.slice(l.end);
+      const fs = cond ? [] : l.list.slice(0, 1).flatMap((x) => this.find(x));
+      const sec = /\bsecurity\s+(definer|invoker)\b/i.exec(rest);
+      const to = /^\s*rename\s+to\s+("(?:[^"]|"")+"|\w+)/i.exec(rest);
+      for (const f of fs) {
+        if (sec) f.definer = !f.trigger && sec[1].toLowerCase() === "definer";
+        if (to || /^\s*set\s+schema\b/i.test(rest)) this.byName.set(f.name, this.byName.get(f.name).filter((y) => y !== f));
+        if (to) (f.name = ident(to[1])), this.byName.set(f.name, [...(this.byName.get(f.name) ?? []), f]);
+      }
+      return true;
+    }
+    return false;
+  }
+  // A block that builds its revokes as text. A function written out in that text, or a list of names the block walks, says
+  // which ones it may have reached. A block that searches the catalog may reach any: a list there is often the ones to keep.
+  readBlock(text, where) {
+    for (const m of text.matchAll(/'[^';]{0,40}\brevoke\s+(?:all|execute)[^';]{0,60}\son\s+(?:function|routine)\s+([^;]{0,400}?)\bfrom\s+([\w\s,]{1,80})/gi)) {
+      const roles = roleSet(m[2]);
+      let fs = this.all();
+      const named = /^[^%'|]+\(/.test(m[1]) ? functionList(m[1], 0).list : [];
+      if (named.length) fs = named.flatMap((x) => this.find(x));
+      else if (!/\bpg_(?:catalog|proc|get_function)|\binformation_schema\b/i.test(text)) {
+        const listed = new Set([...text.matchAll(/'(?:public\.)?(\w+)(?:\([^']*\))?'/gi)].map((x) => x[1].toLowerCase()));
+        const some = fs.filter((f) => listed.has(f.name));
+        if (some.length) fs = some;
+      }
+      for (const f of fs) for (const role of ["public", "anon"]) if (roles.has(role)) f.looped.add(role), (f.loop = where);
+    }
+  }
+  // Every permission the public still has here may have been taken by such a block.
+  maybeLocked(f) {
+    return f.looped.size > 0 && (!f.pub || f.looped.has("public")) && (!f.anon || f.looped.has("anon"));
+  }
 }
 // A column name that says the table holds something about a person.
 const PERSONAL_COLUMN = /\b(e_?mail|phone|mobile|password|passwd|address|street|postcode|zip_?code|birth|dob|ssn|national_id|passport|full_name|first_name|last_name|ip_address|salary|iban|card_number|medical|diagnosis)\b/i;
@@ -617,7 +760,7 @@ function scanPass(input, opts, doPass) {
   };
   const buckets = new Map(); // bucket id -> { public, where }
   const views = new Map(); // view -> { where, invoker, auth, revoked }
-  const definers = new Map(); // function -> { where, dynamicSql, revoked }
+  const functions = new FunctionAccess();
   const keyFiles = [];
 
   // A folder of SQL written for MySQL or SQLite: one file with their syntax marks the whole folder.
@@ -911,6 +1054,7 @@ function scanPass(input, opts, doPass) {
       }
       // Row Level Security switched on at run time.
       // Only an anonymous DO block runs here; a function that does the same may never be called.
+      if (st.block) functions.readBlock(o, at(i));
       if (st.block) {
         if (!/\bexecute\b/i.test(o) || !/enable\s+row\s+level\s+security/i.test(o)) continue;
         const arr = o.match(/foreach\s+\w+\s+in\s+array\s+(?:array\s*)?\[([^\]]*)\]/i);
@@ -1027,16 +1171,14 @@ function scanPass(input, opts, doPass) {
         const v = schemaOf(m[1]) === "public" ? views.get(ident(m[2])) : null;
         if (v && /anon|public/i.test(m[3])) v.revoked = true;
       }
-      if (!cond && (m = revokeFunction(s))) {
-        const f = schemaOf(m[1]) === "public" ? definers.get(ident(m[2])) : null;
-        if (f && /anon|public/i.test(m[3])) f.revoked = true;
-        continue;
-      }
+      if (functions.read(s, cond)) continue;
       if ((m = s.match(SQL.createFunction))) {
         if (schemaOf(m[1]) !== "public") continue;
-        if (!/\bsecurity\s+definer\b/i.test(s)) continue;
-        if (/\breturns\s+trigger\b/i.test(s)) continue; // triggers can't be called through the API
-        definers.set(ident(m[2]), { where: at(i), dynamicSql: /\bexecute\s+(?:format\s*\(|'|\w+\s*\|\||\w+\s*;)/i.test(o) || /\bexecute\s+\w+/i.test(o.replace(/\bexecute\s+(procedure|function)\b/gi, "")), revoked: false });
+        const inner = parens(s, s.indexOf("(", m[0].length));
+        // Triggers can't be called through the API.
+        const trigger = RETURNS_TRIGGER.test(s);
+        const definer = !trigger && /\bsecurity\s+definer\b/i.test(s);
+        functions.create(m[2], argTypes(inner ?? ""), /^\s*create\s+or\s+replace\b/i.test(s), { where: at(i), trigger, definer, dynamicSql: /\bexecute\s+(?:format\s*\(|'|\w+\s*\|\||\w+\s*;)/i.test(o) || /\bexecute\s+\w+/i.test(o.replace(/\bexecute\s+(procedure|function)\b/gi, "")) });
         continue;
       }
     }
@@ -1210,10 +1352,29 @@ function scanPass(input, opts, doPass) {
     else if (v.materialized)
       add({ id: `scan:matview-exposed:${view}`, severity: "medium", where: v.where, title: `The materialized view "${view}" has no Row Level Security`, why: "Materialized views can't have Row Level Security. If it's in the public schema, the app's public key can read all of it (Supabase lint 0016).", fix: "Move it to a private schema, or revoke select from anon and authenticated.", first: null, prompt: `My materialized view "${view}" is in the public schema, and materialized views can't have Row Level Security. Tell me what it contains. If any of it is private, move it to a private schema or revoke select on it from anon and authenticated, in a new migration.` });
   }
-  for (const [rawFn, f] of definers) {
+  const inLoop = [];
+  for (const [rawFn, overloads] of functions.byName) {
     const fn = shown(rawFn);
-    if (f.revoked) continue;
-    add({ id: `scan:definer-function:${fn}`, severity: f.dynamicSql ? "high" : "medium", where: f.where, title: `The function "${fn}" runs with full rights and anyone can call it`, why: `It's SECURITY DEFINER in the public schema, so it skips Row Level Security, and Supabase lets the public key call public functions unless execute is revoked (lint 0028).${f.dynamicSql ? " It also builds SQL from text at run time, so a caller may be able to run any query (lint 0031)." : ""}`, fix: "Revoke execute from anon (and public), or make it SECURITY INVOKER.", first: null, prompt: `My function "${fn}" is SECURITY DEFINER in the public schema, so anyone with the public key can call it and it ignores Row Level Security. Write a new migration that revokes execute on it from public and anon (grant it only to authenticated if needed), sets search_path = '', and makes it check auth.uid() itself${f.dynamicSql ? ". It also runs SQL built from text: rewrite that part without dynamic SQL, or with format('%I', …) and a fixed list of allowed names" : ""}. Show me the SQL.` });
+    const open = overloads.filter((f) => f.definer && (f.pub || f.anon));
+    // Taken from PUBLIC, then given to anon by name: somebody decided the public may call it.
+    const f = open.find((x) => !functions.maybeLocked(x) && x.cut.size && !x.given.has("anon")) ?? open.find((x) => !functions.maybeLocked(x) && !(x.cut.has("public") && x.given.has("anon")));
+    if (!f) {
+      if (open.some((x) => functions.maybeLocked(x))) inLoop.push([fn, open.find((x) => functions.maybeLocked(x))]);
+      continue;
+    }
+    const sql = f.dynamicSql ? " It also builds SQL from text at run time, so a caller may be able to run any query (lint 0031)." : "";
+    const sqlPrompt = f.dynamicSql ? ". It also runs SQL built from text: rewrite that part without dynamic SQL, or with format('%I', …) and a fixed list of allowed names" : "";
+    if (f.cut.size) {
+      const left = f.anon ? "anon" : "PUBLIC";
+      const forUsers = f.given.has("authenticated");
+      add({ id: `scan:definer-function:${fn}`, severity: forUsers && !f.dynamicSql ? "medium" : "high", where: f.where, title: `Anyone can still call "${fn}": the revoke missed ${left}`, why: `${f.anon ? "A migration takes the function away from PUBLIC, but Supabase also gives anon (every visitor) a permission of its own on each new function, and that one is still there." : "A migration takes the function away from anon, but PUBLIC still has it, and that includes anon."} It's SECURITY DEFINER, so it skips Row Level Security.${sql}`, fix: `Revoke execute from ${f.anon ? "anon by name" : "public"} too.`, first: null, prompt: `My function "${fn}" was meant to be closed to visitors, but the revoke missed ${left}: Supabase gives anon its own execute permission, separate from PUBLIC. Write a new migration that revokes execute on it from public${forUsers ? " and anon, and grants it to authenticated" : ", anon and authenticated, and grants it to service_role only"}${sqlPrompt}. Check my other functions for the same gap: list every function in public where has_function_privilege('anon', oid, 'execute') is true. Show me the SQL.` });
+      continue;
+    }
+    add({ id: `scan:definer-function:${fn}`, severity: f.dynamicSql ? "high" : "medium", where: f.where, title: `The function "${fn}" runs with full rights and anyone can call it`, why: `It's SECURITY DEFINER in the public schema, so it skips Row Level Security, and Supabase lets the public key call public functions unless execute is revoked (lint 0028).${sql}`, fix: "Revoke execute from anon and public, or make it SECURITY INVOKER.", first: null, prompt: `My function "${fn}" is SECURITY DEFINER in the public schema, so anyone with the public key can call it and it ignores Row Level Security. Write a new migration that revokes execute on it from public and anon (grant it only to authenticated if needed), sets search_path = '', and makes it check auth.uid() itself${sqlPrompt}. Show me the SQL.` });
+  }
+  if (inLoop.length) {
+    const many = inLoop.length > 1;
+    add({ id: "scan:definer-function:(locked in a loop)", severity: "low", where: inLoop[0][1].loop, title: `Check that this block locked ${many ? `${inLoop.length} functions` : `"${inLoop[0][0]}"`}`, why: `${inLoop.slice(0, 6).map(([n]) => n).join(", ")}${inLoop.length > 6 ? ` and ${inLoop.length - 6} more` : ""} ${many ? "run" : "runs"} with full rights. A block revokes functions from anon in a loop, and Greenlit can't see from the files which ones it reached.`, fix: "In the SQL editor, list the functions anon can still call.", first: null, prompt: "Write a read-only query for my Supabase SQL editor that lists every SECURITY DEFINER function in the public schema where has_function_privilege('anon', oid, 'execute') is true, leaving out trigger functions. For each one, tell me whether the public should be able to call it." });
   }
 
   // Firebase/Google keys in browser code that may now call Gemini.
