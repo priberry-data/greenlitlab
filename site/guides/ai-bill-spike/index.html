@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My AI bill suddenly jumped. What now? · Greenlit</title>
+<meta name="description" content="Your OpenAI, Claude, Gemini, OpenRouter or Lovable AI bill shot up. How to stop the spending now, find out who is using it, and set a limit that really stops.">
+<link rel="canonical" href="https://greenlit.priberry.com/guides/ai-bill-spike/">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Greenlit">
+<meta property="og:title" content="My AI bill suddenly jumped. What now?">
+<meta property="og:description" content="Stop the spending, find out who is using it, and set a limit that really stops.">
+<meta property="og:url" content="https://greenlit.priberry.com/guides/ai-bill-spike/">
+<meta property="og:image" content="https://greenlit.priberry.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css?v=0.4.5">
+<link rel="stylesheet" href="/guide.css?v=3">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "My AI bill suddenly jumped. What now?", "description": "Your OpenAI, Claude, Gemini, OpenRouter or Lovable AI bill shot up. How to stop the spending now, find out who is using it, and set a limit that really stops.", "url": "https://greenlit.priberry.com/guides/ai-bill-spike/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/ai-bill-spike/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-25"}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="mark" href="/" aria-label="Greenlit home">greenl<span class="i">ı</span>t</a>
+  <nav aria-label="Sections">
+    <a href="/guides/">Guides</a>
+    <a href="/">Check your app</a>
+    <a class="gh" href="https://github.com/priberry-data/greenlitlab">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<article class="guide">
+  <p class="eyebrow">Guide · AI costs</p>
+  <h1>My AI bill suddenly jumped. What now?</h1>
+  <p class="lede">Stop the spending first, then find out who is doing it. If your app's AI feature is open to anyone, a new key won't help: your app will use the new one for the same stranger.</p>
+  <p class="meta">Updated 25 December 2026. We checked each setting below in the provider's own documentation that day.</p>
+
+  <h2>1. Stop the spending now</h2>
+  <p>Do one of these. Both will stop your AI feature for real users too, until you turn it back on.</p>
+  <ul>
+    <li><b>Turn off the key.</b> Open your AI provider's API keys page and disable or delete the key your app uses.</li>
+    <li><b>Take the AI feature offline.</b> Remove the function or route that calls the AI, and publish again. Hiding the button isn't enough: the address behind it still works.</li>
+  </ul>
+  <p>If your account buys more credit by itself (often called auto top-up), turn that off as well.</p>
+
+  <h2>2. Find out who is using it</h2>
+  <p>Look at your provider's usage page by day, by key and by model. Then see which of these fits.</p>
+  <ul>
+    <li><b>Someone copied your key.</b> Signs: models your app never uses, or usage while your own app's logs are quiet. Check whether the key is in your website's code or in a public repository.</li>
+    <li><b>A stranger is using your app's AI.</b> Signs: your own function's logs are busy too, often from a few addresses. This works even when the key is well hidden.</li>
+    <li><b>Your own code is repeating itself.</b> Signs: it began when you published a change. Look for a call that runs on every page refresh, or that tries again forever after an error.</li>
+    <li><b>You have more users, or longer chats.</b> Signs: a steady climb. Many chat features send the whole conversation again with every message, so long chats cost more each time.</li>
+  </ul>
+
+  <h2>3. Fix the cause</h2>
+  <p><b>If the key was copied:</b> delete it, make a new one, and keep it on a server. <a href="/guides/leaked-api-key/">What to do about a leaked key, step by step</a>.</p>
+  <p><b>If strangers can use your app's AI:</b> the function that calls the AI must check who is asking before it spends anything. Sign-in alone isn't enough, because signing up is often free, so give each person a daily limit too. Paste this to your AI builder:</p>
+<pre><code>Every function that calls a paid AI must do these things first,
+on the server:
+1. Check the signed-in user inside the function. Stop if there is none.
+2. Limit how many requests each user can make per day.
+3. Set the model and the longest allowed reply in the server code.
+   Never take them from the request.
+If the limit can't be checked, refuse the request.
+No AI key may be in browser code.
+Show me each function and what you changed.</code></pre>
+  <div class="note"><p>On Supabase, the <code>verify_jwt</code> setting doesn't do this for you. It also accepts your project's public key, which every visitor has. The function itself has to look up the user.</p></div>
+  <p><b>If your own code is repeating:</b> stop it retrying after a few attempts, and make sure a page refresh doesn't start a new AI call.</p>
+
+  <h2>4. Set a limit that really stops</h2>
+  <p>This is the one that holds when your code is wrong. Check the wording as you set it: an <b>alert</b> only emails you while the spending goes on.</p>
+  <ul>
+    <li><b>OpenAI:</b> in <a href="https://platform.openai.com/settings/organization/limits">Organization limits</a>, choose Edit spend limit, enter an amount, and turn on <b>Enforce a hard limit</b>. A project or a single key can have its own. Spending can go slightly over. (<a href="https://developers.openai.com/api/docs/guides/spend-limits">OpenAI's guide</a>)</li>
+    <li><b>Claude:</b> in <a href="https://platform.claude.com/spending/spend-limits">Spend limits</a>, set a <b>Monthly spend limit</b>. Requests are refused once you reach it. (<a href="https://platform.claude.com/docs/en/api/rate-limits">Anthropic's guide</a>)</li>
+    <li><b>Gemini:</b> on AI Studio's <a href="https://aistudio.google.com/spend">Spend page</a>, set a <b>Monthly spend cap</b> for the project. Google calls it experimental and says it can run about 10 minutes behind, so you may go over. (<a href="https://ai.google.dev/gemini-api/docs/billing#project-spend-caps">Google's guide</a>)</li>
+    <li><b>OpenRouter:</b> give the key its own <b>credit limit</b>. It can reset daily, weekly or monthly. (<a href="https://openrouter.ai/docs/limits">OpenRouter's guide</a>)</li>
+    <li><b>Lovable's built-in AI:</b> in <a href="https://lovable.dev/settings/alerts-limits">Usage limits &amp; alerts</a>, set a limit for the project and choose to <b>block usage</b>, not only notify. It needs a paid plan, and only a workspace owner or admin can set it. (<a href="https://docs.lovable.dev/features/usage-limits-and-alerts">Lovable's guide</a>)</li>
+  </ul>
+  <p>Pick an amount you could lose without it hurting, and set an alert at about half of it.</p>
+
+  <h2>5. Ask about the charges</h2>
+  <p>Write to your provider's support soon, with the dates, the key's name (never the key itself) and what you've fixed. A refund is their decision, and you may not get one.</p>
+
+  <h2>6. Check it before you turn it back on</h2>
+  <ul>
+    <li><b>Is the key still in your website?</b> <a href="/">Paste your app's address into Greenlit</a>. It looks for AI keys in the code your site sends to visitors.</li>
+    <li><b>Can a stranger still use the AI?</b> Greenlit can't see that from outside. <a href="https://priberry.com/meterlock/">Meterlock</a> reads your project's code on your own computer and lists each paid AI call with no sign-in check or limit. It's free, and needs Node and Git. If it finds nothing, that isn't proof there's nothing there.</li>
+  </ul>
+<pre><code>npx github:priberry-data/meterlock#v0.1.2 check ./my-app</code></pre>
+
+  <section class="cta">
+    <h2>See if your site gives away a key</h2>
+    <p>Paste your app's address. Greenlit reads only what any visitor's browser gets, grades it from A to F, and writes a fix prompt for each problem. Free, no sign-up.</p>
+    <a class="go" href="/">Check your app</a>
+  </section>
+
+  <section class="more">
+    <p><b>More guides</b></p>
+    <ul>
+      <li><a href="/guides/leaked-api-key/">I leaked an API key in my frontend. What now?</a></li>
+      <li><a href="/guides/lovable-app-security/">Is my Lovable app safe to launch? A ten-point checklist</a></li>
+    </ul>
+  </section>
+  <h2>What we found in real apps</h2>
+  <ul>
+    <li><a href="https://priberry.com/research/ai-bill/">About 7 in 10 AI-built apps with an AI feature would let a stranger run up the bill</a></li>
+  </ul>
+</article>
+</main>
+
+<footer class="foot wrap">
+  <span class="mark small">greenl<span class="i">ı</span>t</span>
+  <span>Made by <a href="https://priberry.com">Priberry</a>, the crash-test lab for AI agents. Also: <a href="/blockers/">Launch Blockers</a>, the documented leaks, checked before you deploy · <a href="https://priberry.com/rolelock/">Rolelock</a>, can your users raise their own role · <a href="https://priberry.com/meterlock/">Meterlock</a>, can a stranger run up your AI bill · <a href="https://priberry.com/data-map/">Data Map</a>, what personal data does your app hold, and who can read it · <a href="https://priberry.com/package-guard/">Package Guard</a>, is that package real, and is it malware · <a href="https://priberry.com/snapshot/">Snapshot</a>, if your database vanished, could you get it back · <a href="https://crumple.priberry.com">Crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">Tare</a>, what your agent wastes · <a href="https://markos.priberry.com">MarkOS</a>, an AI exec team on your own computer.</span>
+  <span><a href="/">Greenlit</a> · <a href="/blockers/">Launch Blockers</a> · <a href="/blockers/key-panic/">Key Panic</a> · <a href="https://priberry.com/research/">Research</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
+</footer>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a18f85d41ea64b02bb47e6ca80b4f81c"}'></script>
+</body>
+</html>
