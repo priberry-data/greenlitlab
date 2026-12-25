@@ -59,3 +59,23 @@ test("a function that skips the sign-in check: visitors and scheduled jobs aren'
   assert.equal(f.severity, "high");
   assert.match(f.prompt, /First find everything that calls it.*scheduled job.*visitors who aren't signed in must reach it \(sign-up, password reset.*don't ask for a sign-in/s);
 });
+
+test("a rule named for the server: the pages that use the table are named", () => {
+  const scan = (code, file = "src/pages/Pay.tsx", action = "all") =>
+    scanFiles(new Map([
+      ["package.json", '{"dependencies":{"vite":"5.0.0","react":"18.0.0"}}'],
+      ["vite.config.ts", "export default {}"],
+      ["supabase/migrations/1_a.sql", `create table public.credits (id uuid);\nalter table public.credits enable row level security;\ncreate policy "Service role manages credits" on public.credits for ${action} ${action === "insert" ? "with check" : "using"} (true);`],
+      [file, `import { supabase } from "@/integrations/supabase/client";\n${code}\n`],
+    ])).findings.find((f) => f.id.startsWith("scan:policy-true:credits"));
+  const used = scan(`await supabase.from("credits").update({ n: 1 });`);
+  assert.match(used.fix, /^Your own pages use this table too \(src\/pages\/Pay\.tsx:2\), so don't just drop the rule/);
+  assert.match(used.prompt, /my own pages use this table too: src\/pages\/Pay\.tsx:2\. Change nothing yet/);
+  const not = /^Search your app for this table first/;
+  assert.match(scan(`await supabase.from("other").update({ n: 1 });`).fix, not, "another table");
+  assert.match(scan(`await supabase.storage.from("credits").update("a.png", f);`).fix, not, "a file bucket");
+  assert.match(scan(`// supabase.from("credits").update({ n: 1 });`).fix, not, "a comment");
+  assert.match(scan(`await supabase.from("credits").update({ n: 1 });`, "supabase/functions/pay/index.ts").fix, not, "server code");
+  assert.match(scan(`await supabase.from("credits").select("*");`, undefined, "insert").fix, not, "reads don't need an insert rule");
+  assert.match(scan(`await supabase.from("credits").upsert({ n: 1 });`, undefined, "insert").fix, /^Your own pages use/);
+});

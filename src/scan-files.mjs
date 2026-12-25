@@ -810,6 +810,12 @@ function scanPass(input, opts, doPass) {
     return false;
   };
 
+  // Which browser code uses which table, and how: table -> [{ at, does }]. Only used to word advice.
+  const pageUse = new Map();
+  const TABLE_CALL = /\.from\(\s*["'`](\w{1,63})["'`]\s*(?:as\s+any\s*)?\)\s*\.(select|insert|upsert|update|delete)\b/g;
+  const pagesUsing = (table, action) =>
+    (pageUse.get(table) ?? []).filter(({ does }) => action === "all" || does === action || (does === "upsert" && action !== "select" && action !== "delete")).map((u) => u.at);
+
   for (const name of list) {
     if (over()) break;
     if (/\.(test|spec)\.[a-z]+$/i.test(name)) continue;
@@ -895,6 +901,13 @@ function scanPass(input, opts, doPass) {
       // Google keys (AIza…) became Gemini keys on projects with the Generative Language API on.
       for (const m of code.matchAll(/\bAIza[0-9A-Za-z_-]{35}\b/g)) keyFiles.push({ name, line: lineAt(m.index), client });
     }
+    if (client && !sample)
+      for (const m of code.matchAll(TABLE_CALL)) {
+        if (/storage\s*$/.test(code.slice(Math.max(0, m.index - 12), m.index))) continue; // a file bucket, not a table
+        const uses = pageUse.get(ident(m[1])) ?? [];
+        if (uses.length < 50) uses.push({ at: `${name}:${lineAt(m.index)}`, does: m[2] });
+        pageUse.set(ident(m[1]), uses);
+      }
     // The service_role key used in browser code, by name.
     const SR_USE = /\benv(?:\.|\[\s*["'])[A-Z0-9_]*SERVICE_ROLE[A-Z0-9_]*|\b[A-Z0-9_]*SERVICE_ROLE_KEY\b(?!["'`]\s*[,\]])/;
     if (client && SR_USE.test(code) && /\bcreateClient\s*\(/.test(code))
@@ -1322,13 +1335,15 @@ function scanPass(input, opts, doPass) {
     // "Authenticated users can create system logs" names people too, so it isn't only the server's.
     const polName = polKey.slice(polKey.indexOf("|") + 1).replace(/_/g, " ");
     const forServer = /\b(?:service|server|backend|system)\b|\bedge[\s-]*functions?\b/i.test(polName) && !/\b(?:authenticated|anon\w*|users?|members?|customers?|visitors?|anyone|any|everyone|allow all|public|people|admins?|owners?|staff)\b(?!$)/i.test(polName);
+    const pages = forServer ? [...new Set(pagesUsing(table, p.action))] : [];
+    const seen = pages.slice(0, 3).join(", ") + (pages.length > 3 ? ` and ${pages.length - 3} more` : "");
     const own = `so a user can only ${p.action === "all" ? "reach" : p.action} their own rows (auth.uid() = the owner column; add that column if it's missing).`;
     const ask = forServer
-      ? `Its name says it is for the server, but many apps' own pages use such a table too. Change nothing yet. First list every place that ${addOnly ? "adds rows to" : "reads or changes"} "${table}": browser code (with the anon key), server code (with the service_role key), and triggers and database functions, noting any without SECURITY DEFINER, which run as the signed-in user. If only the server does, drop this policy and put nothing in its place, because service_role skips Row Level Security. If anything else does, write a policy for exactly those people and actions, or move that step to the server, and test it before the old policy goes. ${NEVER}`
+      ? `Its name says it is for the server, ${pages.length ? `but my own pages use this table too: ${seen}` : "but many apps' own pages use such a table too"}. Change nothing yet. First list every place that ${addOnly ? "adds rows to" : "reads or changes"} "${table}": browser code (with the anon key), server code (with the service_role key), and triggers and database functions, noting any without SECURITY DEFINER, which run as the signed-in user. If only the server does, drop this policy and put nothing in its place, because service_role skips Row Level Security. If anything else does, write a policy for exactly those people and actions, or move that step to the server, and test it before the old policy goes. ${NEVER}`
       : addOnly
         ? `Tell me first whether "${table}" is meant to take rows from ${toAuthed ? "any signed-in user" : "strangers"} (a form, a waitlist, a log). If it is, keep it but make sure the new row can't claim to belong to someone else (set the owner column from auth.uid(), never from the request) and can't be flooded. If it isn't, rewrite it ${own}`
         : `Tell me first who is meant to use this rule. If each user has rows of their own, rewrite it ${own} If only admins should, check their role in a table users can't change. If only my server does, drop the policy: the service_role key skips Row Level Security. ${NEVER}`;
-    add({ id: `scan:policy-true:${table}:${p.action}`, severity: addOnly ? "medium" : "high", where: p.where, title: `A rule lets ${who} ${p.action === "all" ? "read, change and delete" : addOnly ? "add" : p.action} rows in "${table}"`, why: `${anySignedIn ? "The policy's condition only asks whether someone is signed in, so any account passes" : 'The policy\'s condition is simply "true"'}: Row Level Security is on but checks nothing about whose row it is.${forServer ? " Its name says it is for the server, but the server's service_role key skips Row Level Security and needs no rule. This one lets everyone else in, and your own pages may have come to depend on it." : ""}${addOnly ? " That is right for a contact form, a waitlist or a log, and a problem if anything in the app trusts what is in this table." : ""}`, fix: forServer ? "Search your app for this table first. If only your server uses it, drop the rule: the service_role key works without one. If your pages use it too, write a rule for just those people." : addOnly ? "If strangers are meant to add rows here (a contact form, a waitlist), keep it and limit how many. Otherwise compare auth.uid() with the row's owner column." : "Compare auth.uid() with the row's owner column. If only your server or admins should change these rows, let only them.", first: null, prompt: `In my database, a Row Level Security policy on "${table}" for ${p.action} ${anySignedIn ? "only checks that the user is signed in" : "uses the condition true"}, so ${toAuthed ? "any signed-in user" : "anyone"} passes it. ${ask} Write this as a new migration, don't edit old ones, and show me the SQL.` });
+    add({ id: `scan:policy-true:${table}:${p.action}`, severity: addOnly ? "medium" : "high", where: p.where, title: `A rule lets ${who} ${p.action === "all" ? "read, change and delete" : addOnly ? "add" : p.action} rows in "${table}"`, why: `${anySignedIn ? "The policy's condition only asks whether someone is signed in, so any account passes" : 'The policy\'s condition is simply "true"'}: Row Level Security is on but checks nothing about whose row it is.${forServer ? " Its name says it is for the server, but the server's service_role key skips Row Level Security and needs no rule. This one lets everyone else in, and your own pages may have come to depend on it." : ""}${addOnly ? " That is right for a contact form, a waitlist or a log, and a problem if anything in the app trusts what is in this table." : ""}`, fix: forServer ? pages.length ? `Your own pages use this table too (${seen}), so don't just drop the rule: write one for only the people who need it, or move that step to your server.` : "Search your app for this table first. If only your server uses it, drop the rule: the service_role key works without one. If your pages use it too, write a rule for just those people." : addOnly ? "If strangers are meant to add rows here (a contact form, a waitlist), keep it and limit how many. Otherwise compare auth.uid() with the row's owner column." : "Compare auth.uid() with the row's owner column. If only your server or admins should change these rows, let only them.", first: null, prompt: `In my database, a Row Level Security policy on "${table}" for ${p.action} ${anySignedIn ? "only checks that the user is signed in" : "uses the condition true"}, so ${toAuthed ? "any signed-in user" : "anyone"} passes it. ${ask} Write this as a new migration, don't edit old ones, and show me the SQL.` });
   }
 
   for (const [rawTable, o] of openProfiles) {
