@@ -67,7 +67,9 @@
   // plain line above the result. It says where they came from, never that their app is fine.
   const studyLine = (search) => {
     const q = new URLSearchParams(search);
-    return /^study-[a-z0-9-]{1,60}$/.test(q.get("from") || "") && q.get("url") ? "From the study: 1 in 5 public Lovable apps leaked. Here's what this check found on yours." : null;
+    const from = q.get("from") || "";
+    if (!/^study-[a-z0-9-]{1,60}$/.test(from) || !q.get("url")) return null;
+    return from === "study-lovable-leaks" ? "From the study: 1 in 5 public Lovable apps leaked. Here's what this check found on yours." : "You came from a Priberry study. Here's what this check found on your app.";
   };
   // Read once: the first check rewrites the address bar to ?url=… and drops from=.
   const fromStudy = studyLine(location.search);

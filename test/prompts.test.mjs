@@ -36,6 +36,7 @@ test("study line: only a study link with an app address shows it, and it never s
   assert.equal(line("?from=study-lovable-leaks&url=myapp.lovable.app"), "From the study: 1 in 5 public Lovable apps leaked. Here's what this check found on yours.");
   assert.equal(line("?url=myapp.lovable.app"), null, "?url= alone is unchanged");
   assert.equal(line(""), null, "bare / is unchanged");
+  assert.equal(line("?from=study-v0-leaks&url=a.app"), "You came from a Priberry study. Here's what this check found on your app.", "one study's number is never shown for another");
   assert.equal(line("?from=study-lovable-leaks"), null, "no address, no line");
   assert.equal(line("?from=newsletter&url=myapp.lovable.app"), null, "only study links");
   assert.equal(line("?from=study-<b>x</b>&url=a.app"), null, "odd names are ignored");
