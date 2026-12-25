@@ -12,8 +12,8 @@ export * from "../src/scan.mjs";
 
 const SNAPSHOTS = JSON.parse(fs.readFileSync(new URL("./snapshots/scan-0.5.4.json", import.meta.url), "utf8"));
 // 0.6.5 rewrote the fix and the prompt for a rule that lets everyone in, and the prompt for a table without Row Level
-// Security, a view that skips it, open file storage and roles in user_metadata, on purpose (test/policy-advice.test.mjs tests the new words). Its id, severity, place, title and reason must still be 0.5.4's.
-const REWORDED = /^scan:(policy-true|no-rls|view-definer|public-bucket|storage-open|policy-user-metadata):/;
+// Security, a view that skips it, open file storage roles in user_metadata and functions that skip the sign-in check, on purpose (test/policy-advice.test.mjs tests the new words). Its id, severity, place, title and reason must still be 0.5.4's.
+const REWORDED = /^scan:(policy-true|no-rls|view-definer|public-bucket|storage-open|policy-user-metadata|verify-jwt):/;
 const sameAsBefore = (r) => JSON.parse(JSON.stringify(r), (k, v) => (v && typeof v === "object" && REWORDED.test(v.id ?? "") ? { ...v, fix: undefined, prompt: undefined } : v));
 let checks = 0;
 let snapshots = 0;

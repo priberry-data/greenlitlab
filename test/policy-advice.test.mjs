@@ -53,3 +53,9 @@ test("roles in user_metadata: list who has one before switching, and don't trust
   const f = scanFiles(new Map([["supabase/migrations/1_a.sql", "create table public.w (id int);\nalter table public.w enable row level security;\ncreate policy a on public.w for select using ((auth.jwt() -> 'user_metadata' ->> 'role') = 'admin');"]])).findings.find((x) => x.id.startsWith("scan:policy-user-metadata"));
   assert.match(f.prompt, /list who has each role today and let me say who should: anyone could have given it to themselves/);
 });
+
+test("a function that skips the sign-in check: visitors and scheduled jobs aren't locked out", () => {
+  const f = scanFiles(new Map([["supabase/config.toml", "[functions.reset-password]\nverify_jwt = false\n"], ["supabase/functions/reset-password/index.ts", "Deno.serve(() => new Response('ok'));"]])).findings.find((x) => x.id === "scan:verify-jwt:reset-password");
+  assert.equal(f.severity, "high");
+  assert.match(f.prompt, /First find everything that calls it.*scheduled job.*visitors who aren't signed in must reach it \(sign-up, password reset.*don't ask for a sign-in/s);
+});
