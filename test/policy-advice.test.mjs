@@ -33,3 +33,10 @@ test("a table without Row Level Security: owner rules, but never for the user's 
   assert.match(f.prompt, /auth\.uid\(\) = the owner column.*Don't let users change a row that holds their own role/s);
   assert.match(f.fix, /enable row level security; plus a policy for the owner\.$/);
 });
+
+test("a view that skips Row Level Security: ask who reads it before changing it", () => {
+  const f = scanFiles(new Map([["supabase/migrations/1_a.sql", "create view public.totals as select count(*) from public.orders;"]])).findings.find((x) => x.id === "scan:view-definer:totals");
+  assert.equal(f.severity, "high");
+  assert.match(f.fix, /may come back empty with no error/);
+  assert.match(f.prompt, /^My view "totals".*First list its columns, where my app reads it.*security_invoker = on\).*Don't open the tables underneath/s);
+});
