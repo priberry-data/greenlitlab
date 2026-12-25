@@ -70,7 +70,7 @@ grant execute on function public.your_function(uuid) to service_role;
 -- or: signed-in users may call it, visitors may not
 revoke execute on function public.your_function(uuid) from public, anon;
 grant execute on function public.your_function(uuid) to authenticated;</code></pre>
-  <p>Before you close one, check that nothing needs it: a function used inside a Row Level Security rule must stay callable by whoever the rule applies to. If it isn't, they get an error instead of the page. In a test on 100 real apps, closing such functions without this step made tables unreadable for visitors in 13 of them. Limit the rule to signed-in users first, as <a href="/guides/supabase-rls/">the access rules guide</a> shows, and look at your app once without signing in. Then run the query at the top again.</p>
+  <p>Before you close one, check that nothing needs it: a function used inside a Row Level Security rule must stay callable by whoever the rule applies to. If it isn't, they get an error instead of the page. In a test on 97 real apps, closing such functions without this step made tables unreadable for visitors in 13 of them. Limit the rule to signed-in users first, as <a href="/guides/supabase-rls/">the access rules guide</a> shows, and look at your app once without signing in. Then run the query at the top again.</p>
 
   <h2>Three ways it opens again</h2>
   <ul>
