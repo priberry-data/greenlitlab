@@ -79,3 +79,9 @@ test("a rule named for the server: the pages that use the table are named", () =
   assert.match(scan(`await supabase.from("credits").select("*");`, undefined, "insert").fix, not, "reads don't need an insert rule");
   assert.match(scan(`await supabase.from("credits").upsert({ n: 1 });`, undefined, "insert").fix, /^Your own pages use/);
 });
+
+test("a view that skips Row Level Security: the pages that read it are named", () => {
+  const prompt = (code) => scanFiles(new Map([["vite.config.ts", "export default {}"], ["supabase/migrations/1_a.sql", "create view public.totals as select count(*) from public.orders;"], ["src/pages/Home.tsx", code]])).findings.find((x) => x.id === "scan:view-definer:totals").prompt;
+  assert.match(prompt(`await supabase.from("totals").select("*");`), /where my app reads it \(at least src\/pages\/Home\.tsx:1\), and whether/);
+  assert.match(prompt(`await supabase.from("orders").select("*");`), /where my app reads it, and whether/);
+});
