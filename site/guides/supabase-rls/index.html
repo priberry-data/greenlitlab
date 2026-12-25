@@ -65,7 +65,7 @@ order by tablename;</code></pre>
 <pre><code>create policy "Own rows only" on public.profiles
 for select to authenticated
 using ((select auth.uid()) = user_id);</code></pre>
-  <p>Check the <code>insert</code> and <code>update</code> policies too. A common mistake is a careful <code>select</code> policy next to an <code>update</code> policy that lets any signed-in user change anyone's row, including fields like <code>is_admin</code> or <code>plan</code>.</p>
+  <p>Check the <code>insert</code> and <code>update</code> policies too. A common mistake is a careful <code>select</code> policy next to an <code>update</code> policy that lets any signed-in user change anyone's row, including fields like <code>is_admin</code> or <code>plan</code>. And don't use an own-rows rule for updates on a table that holds a person's role, plan, credits or balance: they could change it themselves. Only your server should write those.</p>
 
   <h2>3. Can anyone sign up and become "authenticated"?</h2>
   <p>Many policies say <code>to authenticated</code>, which feels safe. But if sign-up is open and email confirmation is off, anyone can create an account in seconds with a made-up address, and "signed-in users only" becomes "everyone".</p>
@@ -74,6 +74,7 @@ using ((select auth.uid()) = user_id);</code></pre>
   <h2>4. Views and functions can skip RLS</h2>
   <p>A view in <code>public</code> runs with its owner's rights by default, so it can return rows that the table's RLS would hide. On Postgres 15 and later, make views respect the caller's RLS:</p>
 <pre><code>alter view public.your_view set (security_invoker = true);</code></pre>
+  <p>If a public page reads that view, open the page again without signing in. After this change a view can come back empty with no error, because it now follows the locked table underneath. If everyone is meant to see it, leave it as it was and take out every column that is not fine for anyone to read.</p>
   <p>Functions marked <code>security definer</code> also run with their owner's rights and can be called through the API. Find them:</p>
 <pre><code>select p.proname
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
