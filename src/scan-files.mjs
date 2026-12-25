@@ -1244,7 +1244,7 @@ function scanPass(input, opts, doPass) {
     if (list.includes("public") || list.includes("authenticated")) out.add("authenticated");
     return out;
   };
-  for (const p of policies.values()) {
+  for (const [polKey, p] of policies) {
     if (p.restrictive) continue; // narrows access, opens nothing
     if (p.schema !== "public" && p.schema !== "storage") continue;
     // The service role skips every rule anyway; a policy for it alone opens nothing.
@@ -1313,7 +1313,16 @@ function scanPass(input, opts, doPass) {
     }
     // Adding rows is right for a contact form, a waitlist or a log. Changing and deleting rarely is.
     const addOnly = p.action === "insert";
-    add({ id: `scan:policy-true:${table}:${p.action}`, severity: addOnly ? "medium" : "high", where: p.where, title: `A rule lets ${who} ${p.action === "all" ? "read, change and delete" : addOnly ? "add" : p.action} rows in "${table}"`, why: `${anySignedIn ? "The policy's condition only asks whether someone is signed in, so any account passes" : 'The policy\'s condition is simply "true"'}: Row Level Security is on but checks nothing about whose row it is.${addOnly ? " That is right for a contact form, a waitlist or a log, and a problem if anything in the app trusts what is in this table." : ""}`, fix: "Compare auth.uid() with the row's owner column instead.", first: null, prompt: `In my database, a Row Level Security policy on "${table}" for ${p.action} ${anySignedIn ? "only checks that the user is signed in" : "uses the condition true"}, so ${toAuthed ? "any signed-in user" : "anyone"} passes it. ${addOnly ? `Tell me first whether "${table}" is meant to take rows from ${toAuthed ? "any signed-in user" : "strangers"} (a form, a waitlist, a log). If it is, keep it but make sure the new row can't claim to belong to someone else (set the owner column from auth.uid(), never from the request) and can't be flooded. If it isn't, rewrite` : "Rewrite"} it so a user can only ${p.action === "all" ? "reach" : p.action} their own rows (auth.uid() = the owner column; add that column if it's missing). Write this as a new migration, don't edit old ones, and show me the SQL.` });
+    // "Service role can manage credits" with no role named: meant for the server, and open to everyone.
+    const forServer = /\bservice[\s_-]*role\b|\bservice\b|\bserver\b|\bbackend\b|\bsystem\b|\bedge[\s_-]*functions?\b/i.test(polKey.slice(polKey.indexOf("|") + 1).replace(/_/g, " "));
+    const NEVER = "Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those.";
+    const own = `so a user can only ${p.action === "all" ? "reach" : p.action} their own rows (auth.uid() = the owner column; add that column if it's missing).`;
+    const ask = forServer
+      ? `Its name says it is for the server. Check my code: if only server code using the service_role key ${addOnly ? "adds rows to" : "reads or changes"} "${table}", drop this policy and put nothing in its place, because service_role skips Row Level Security. If the app itself needs it too, write a policy for exactly those users. ${NEVER}`
+      : addOnly
+        ? `Tell me first whether "${table}" is meant to take rows from ${toAuthed ? "any signed-in user" : "strangers"} (a form, a waitlist, a log). If it is, keep it but make sure the new row can't claim to belong to someone else (set the owner column from auth.uid(), never from the request) and can't be flooded. If it isn't, rewrite it ${own}`
+        : `Tell me first who is meant to use this rule. If each user has rows of their own, rewrite it ${own} If only admins should, check their role in a table users can't change. If only my server does, drop the policy: the service_role key skips Row Level Security. ${NEVER}`;
+    add({ id: `scan:policy-true:${table}:${p.action}`, severity: addOnly ? "medium" : "high", where: p.where, title: `A rule lets ${who} ${p.action === "all" ? "read, change and delete" : addOnly ? "add" : p.action} rows in "${table}"`, why: `${anySignedIn ? "The policy's condition only asks whether someone is signed in, so any account passes" : 'The policy\'s condition is simply "true"'}: Row Level Security is on but checks nothing about whose row it is.${forServer ? " Its name says it is for the server, but the server's service_role key skips Row Level Security and needs no rule: this one only lets other people in." : ""}${addOnly ? " That is right for a contact form, a waitlist or a log, and a problem if anything in the app trusts what is in this table." : ""}`, fix: forServer ? "Drop the rule if only your server uses this table: the service_role key works without one." : addOnly ? "If strangers are meant to add rows here (a contact form, a waitlist), keep it and limit how many. Otherwise compare auth.uid() with the row's owner column." : "Compare auth.uid() with the row's owner column. If only your server or admins should change these rows, let only them.", first: null, prompt: `In my database, a Row Level Security policy on "${table}" for ${p.action} ${anySignedIn ? "only checks that the user is signed in" : "uses the condition true"}, so ${toAuthed ? "any signed-in user" : "anyone"} passes it. ${ask} Write this as a new migration, don't edit old ones, and show me the SQL.` });
   }
 
   for (const [rawTable, o] of openProfiles) {

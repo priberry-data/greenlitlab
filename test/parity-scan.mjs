@@ -11,6 +11,10 @@ import { fixtureKey, comparable } from "./snapshot.mjs";
 export * from "../src/scan.mjs";
 
 const SNAPSHOTS = JSON.parse(fs.readFileSync(new URL("./snapshots/scan-0.5.4.json", import.meta.url), "utf8"));
+// 0.6.5 rewrote the fix and the prompt for a rule that lets everyone in, on purpose (test/policy-advice.test.mjs tests
+// the new words). Its id, severity, place, title and reason must still be 0.5.4's.
+const REWORDED = /^scan:policy-true:/;
+const sameAsBefore = (r) => JSON.parse(JSON.stringify(r), (k, v) => (v && typeof v === "object" && REWORDED.test(v.id ?? "") ? { ...v, fix: undefined, prompt: undefined } : v));
 let checks = 0;
 let snapshots = 0;
 process.on("exit", () => checks && process.stderr.write(`\nPARITY_CHECKS=${checks} SNAPSHOT_CHECKS=${snapshots}\n`));
@@ -19,7 +23,7 @@ export function codeScan(dir) {
   const folder = engine.codeScan(dir); // a missing folder throws here, as the test expects
   const key = fixtureKey(dir);
   assert.ok(key in SNAPSHOTS, `no 0.5.4 result recorded for this fixture (${key}): a new or changed fixture needs one`);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(comparable(folder))), SNAPSHOTS[key], `the scan differs from greenlitlab 0.5.4 for ${dir}`);
+  assert.deepStrictEqual(sameAsBefore(comparable(folder)), sameAsBefore(SNAPSHOTS[key]), `the scan differs from greenlitlab 0.5.4 for ${dir}`);
   snapshots++;
   const { files, opts } = readTree(dir);
   assert.deepStrictEqual(comparable(engine.scanFiles(files, opts)), comparable(folder), `the in-memory scan differs from the folder scan for ${dir}`);

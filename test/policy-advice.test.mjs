@@ -1,0 +1,29 @@
+// The fix for a rule that lets everyone in depends on who the rule is for.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { scanFiles } from "../src/scan-files.mjs";
+
+const find = (policy) => scanFiles(new Map([["supabase/migrations/1_a.sql", `create table public.credits (id uuid, user_id uuid, n int);\nalter table public.credits enable row level security;\n${policy}`]])).findings.find((f) => f.id.startsWith("scan:policy-true"));
+
+test("a rule named for the server: drop it, don't give users their own rows", () => {
+  for (const name of ["Service role can manage credits", "service_role_all", "System can update credits", "Edge functions can write"]) {
+    const f = find(`create policy "${name}" on public.credits for all using (true);`);
+    assert.equal(f.severity, "high", name);
+    assert.match(f.fix, /^Drop the rule if only your server uses this table/, name);
+    assert.match(f.prompt, /drop this policy and put nothing in its place.*Don't let users change a row that holds their own role, plan, credits/s, name);
+    assert.doesNotMatch(f.prompt, /their own rows \(auth\.uid/);
+  }
+});
+
+test("any other rule: ask who it is for, and never the user's own balance", () => {
+  const f = find(`create policy "Allow all" on public.credits for all using (true);`);
+  assert.match(f.prompt, /who is meant to use this rule.*auth\.uid\(\) = the owner column.*Don't let users change a row/s);
+  assert.match(f.prompt, /Write this as a new migration, don't edit old ones, and show me the SQL\.$/);
+  for (const name of ["Customer services list", "Users can see systems", "observers"]) assert.doesNotMatch(find(`create policy "${name}" on public.credits for all using (true);`).fix, /^Drop/, name);
+});
+
+test("a rule that only adds rows: a contact form keeps working", () => {
+  const f = find(`create policy "Anyone can send" on public.credits for insert with check (true);`);
+  assert.equal(f.severity, "medium");
+  assert.match(f.fix, /^If strangers are meant to add rows here \(a contact form, a waitlist\), keep it/);
+});
