@@ -497,6 +497,20 @@ const SIGNATURE = /constructEvent(?:Async)?\s*\(|webhooks?\.verify\s*\(|new\s+We
 // A function that checks the signed-in user in its own code (common when verify_jwt is off for the newer signing keys).
 const CHECKS_USER = /\bauth\s*\.\s*getUser\s*\(|\bgetClaims\s*\(|\bjwtVerify\s*\(|\bverify(?:JWT|Jwt|Token)\s*\(|headers\.get\(\s*["'`]x-(?:api-key|cron-secret|webhook-secret)["'`]\s*\)|\bCRON_SECRET\b/i;
 
+// A function that lets in only a caller who sends a secret it knows (a cron job, Telegram's secret header, another
+// function): something is compared with a secret read from the environment, in code that reads the request's headers.
+const COMPARES_SECRET = {
+  test(code) {
+    if (!/\bheaders\s*\.\s*get\s*\(/.test(code)) return false;
+    const env = "(?:Deno\\.env\\.get\\(\\s*[\"'`](?!\\w*(?:ANON|PUBLIC|PUBLISHABLE))\\w*(?:SECRET|TOKEN|KEY|PASSWORD)\\w*[\"'`]\\s*\\)!?)";
+    const names = [...code.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*(?::\\s*[\\w |]+)?=\\s*${env}`, "g"))].map((m) => m[1]);
+    const secret = `(?:${[env, ...names.map((n) => `${n}\\b(?!\\s*[.(])`)].join("|")})`;
+    const empty = "(?:undefined|null|[\"'`]{2})";
+    // Only "isn't equal" counts: that refuses. "Is equal" may just choose a mode and let everyone else through.
+    return new RegExp(`!==?\\s*(?:\`Bearer \\$\\{\\s*)?${secret}|[^\\w.]${secret}\\s*(?:\\}\`)?\\s*!==?(?!=|\\s*${empty})`).test(code);
+  },
+};
+
 // Code that runs in the visitor's browser, judged by where it lives and what it says about itself.
 function clientSide(name, text, project) {
   if (/(^|\/)(api|server|backend|functions|netlify\/functions|supabase\/functions|scripts|workers?|cron|jobs|lib\/server|routes\/api|app\/api|pages\/api)\//.test(name)) return false;
@@ -1201,7 +1215,7 @@ function scanPass(input, opts, doPass) {
         const fn = shown(rawFn);
         const where = `${name}:${k + 1}`;
         const fnDir = path.posix.join(path.posix.dirname(name), "functions", rawFn);
-        if (signsItself(fnDir, CHECKS_USER)) continue;
+        if (signsItself(fnDir, CHECKS_USER) || signsItself(fnDir, COMPARES_SECRET)) continue;
         if (signsItself(fnDir))
           add({ id: `scan:verify-jwt:${fn}`, severity: "low", where, title: `The function "${fn}" skips the sign-in check and verifies a signature instead`, why: "That is the right setup for a webhook. Greenlit saw a signature check in its code but can't confirm it runs before anything else.", fix: "Make sure the signature check is the first thing the function does.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false and verifies a webhook signature. Confirm the signature check runs before the function reads or changes anything, and that a request with a missing or wrong signature gets a 400. Change nothing unless it doesn't.` });
         else add({ id: `scan:verify-jwt:${fn}`, severity: "high", where, title: `The function "${fn}" skips the sign-in check`, why: "verify_jwt = false means anyone on the internet can call this function. That is right only for webhooks that check a signature themselves.", fix: "Remove verify_jwt = false, or verify a signature inside the function.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false, so anyone can call it. If it is a webhook, make it verify the sender's signature before doing anything. Otherwise remove that setting and make the function check the signed-in user and what they are allowed to do. Show me what you changed.` });
