@@ -5,7 +5,7 @@ window.PATTERNS = {
   "title": "Database tables with no Row Level Security",
   "severity": "critical",
   "why": "Supabase apps ship a public key in the browser on purpose. Row Level Security is the only thing that stops that key reading every row. Without it, anyone can read (and often change) the whole table.",
-  "fix": "Go through every table in my Supabase database. For each one that doesn't have Row Level Security enabled, write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If a table is meant to be public, say which and make it read-only. Don't edit old migrations. Show me the SQL before running anything.",
+  "fix": "Go through every table in my Supabase database. For each one that doesn't have Row Level Security enabled, write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If a table is meant to be public, say which and make it read-only. Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those. Don't edit old migrations. Show me the SQL before running anything.",
   "anchor": "https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#1-no-rls",
   "incidents": [
    {
@@ -46,7 +46,7 @@ window.PATTERNS = {
   "title": "Row Level Security is on, but the rule checks nothing",
   "severity": "high",
   "why": "RLS looks enabled in the dashboard, so everyone relaxes, but a condition of true lets everyone through. Fine for a product list, a leak for anything about people.",
-  "fix": "Find every Row Level Security policy in my database whose condition is simply true. For each, tell me whether the table holds anything about a specific person (names, emails, messages, payments, activity). Change nothing yet. Then propose a rewrite that limits it to the row's owner (auth.uid() = the owner column), as a new migration, and wait for my OK.",
+  "fix": "Find every Row Level Security policy in my database whose condition is simply true. For each, tell me whether the table holds anything about a specific person (names, emails, messages, payments, activity). Change nothing yet. Then propose a rewrite that limits it to the row's owner (auth.uid() = the owner column), as a new migration, and wait for my OK. If a policy is only for my server, it isn't needed, because the service_role key skips Row Level Security. But before you drop it, search my browser code for that table, and look for triggers and functions without SECURITY DEFINER that write to it: those run as the user and still need a policy. If the table takes rows from visitors (a contact form), keep that working. Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those.",
   "anchor": "https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#2-open-policy",
   "incidents": [
    {
@@ -112,7 +112,7 @@ window.PATTERNS = {
   "title": "File storage anyone can read (ID photos, documents, uploads)",
   "severity": "critical",
   "why": "Uploads are where the most sensitive things end up: selfies, IDs, contracts. A public bucket hands them to anyone who finds the address.",
-  "fix": "List every storage bucket in my project and whether it's public. For any bucket holding user uploads, make it private, serve files through signed URLs that expire, and add storage policies so a user reaches only their own files. Tell me which buckets you'd keep public (logos, product images) and why. Show me the changes.",
+  "fix": "List every storage bucket in my project and whether it's public. For any bucket holding user uploads, make it private, serve files through signed URLs that expire, and add storage policies so a user reaches only their own files. First look at the paths my app uploads to: a rule for each user's own folder hides every file stored under any other path, old ones included. If the paths are different, write the rule to fit them, or plan how to move the files. Tell me which buckets you'd keep public (logos, product images) and why. Show me the changes.",
   "anchor": "https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#4-public-storage",
   "incidents": [
    {
@@ -227,7 +227,7 @@ window.PATTERNS = {
   "title": "A backend function anyone on the internet can call",
   "severity": "high",
   "why": "The AI often turns off the sign-in check to fix a 401 error. Then anyone can run the function: send emails, spend your AI credits, read data.",
-  "fix": "List every backend function and API route in my project and whether it checks who's calling. For each one that doesn't: if it's a webhook, make it verify the sender's signature; otherwise require a signed-in user and check what they're allowed to do. Remove verify_jwt = false unless it's a signed webhook. Show me what you changed.",
+  "fix": "List every backend function and API route in my project and whether it checks who's calling. For each one that doesn't, first find who calls it. A webhook: verify the sender's signature. A scheduled job or another function: refuse any request without a secret only they know. Visitors who aren't signed in (sign-up, password reset, a contact form): don't ask for a sign-in, but limit how often it can be called and check every input. Anyone else: require a signed-in user, check what they're allowed to do, and remove verify_jwt = false. Show me what you changed.",
   "anchor": "https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#8-unauthenticated-function",
   "incidents": [],
   "source": {
@@ -433,7 +433,7 @@ window.PATTERNS = {
   "title": "A database rule trusts what users can change about themselves",
   "severity": "high",
   "why": "Supabase's user_metadata is written by the user (supabase.auth.updateUser). A rule that checks it for a role can be passed by anyone who sets that role on their own account.",
-  "fix": "Find every Row Level Security policy in my database that reads user_metadata or raw_user_meta_data. Rewrite each one, as a new migration, to use app_metadata (which only the server can set) or a roles table that users can't write. Show me the SQL and how roles get assigned.",
+  "fix": "Find every Row Level Security policy in my database that reads user_metadata or raw_user_meta_data. Rewrite each one, as a new migration, to use app_metadata (which only the server can set) or a roles table that users can't write. Before the switch, list who has each role today and let me say who should: anyone could have given it to themselves, and nobody passes the new check until their role is set in the new place. Show me the SQL and how roles get assigned.",
   "anchor": "https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#17-rls-user-metadata",
   "incidents": [],
   "source": {
@@ -449,7 +449,7 @@ window.PATTERNS = {
   "title": "A view or database function that skips Row Level Security",
   "severity": "high",
   "why": "Views run with their creator's rights unless told otherwise, and a SECURITY DEFINER function runs with its owner's. Both skip the rules on the tables they read. In the public schema, the app's public key can reach them. Agents often add one to make a permissions error go away.",
-  "fix": "List every view and SECURITY DEFINER function in my database's public schema. For each view, write a migration that sets security_invoker = on (or moves it out of public if it reads auth.users). For each function, revoke execute from public and anon unless it must be called without signing in, set search_path = '', and make it check auth.uid() itself. Remove any function that runs SQL passed in by the caller. Show me the SQL.",
+  "fix": "List every view and SECURITY DEFINER function in my database's public schema. For each view, first tell me its columns and who reads it. Write a migration that sets security_invoker = on (or moves it out of public if it reads auth.users), except where everyone is meant to see the view: that change can leave the page empty with no error, so there take out any column that is not fine for anyone to read. For each function, revoke execute from public and anon unless it must be called without signing in, set search_path = '' with every table written as schema.table, and make it check auth.uid() itself. If an access rule (policy), a view or a column default calls the function, its readers need execute or they get an error: limit those policies to authenticated first, and split any policy that also lets visitors in. Remove any function that runs SQL passed in by the caller. Show me the SQL.",
   "anchor": "https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#18-definer-skips-rls",
   "incidents": [],
   "source": {
