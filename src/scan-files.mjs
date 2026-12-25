@@ -1317,10 +1317,12 @@ function scanPass(input, opts, doPass) {
     // Adding rows is right for a contact form, a waitlist or a log. Changing and deleting rarely is.
     const addOnly = p.action === "insert";
     // "Service role can manage credits" with no role named: meant for the server, and open to everyone.
-    const forServer = /\bservice[\s_-]*role\b|\bservice\b|\bserver\b|\bbackend\b|\bsystem\b|\bedge[\s_-]*functions?\b/i.test(polKey.slice(polKey.indexOf("|") + 1).replace(/_/g, " "));
+    // "Authenticated users can create system logs" names people too, so it isn't only the server's.
+    const polName = polKey.slice(polKey.indexOf("|") + 1).replace(/_/g, " ");
+    const forServer = /\b(?:service|server|backend|system)\b|\bedge[\s-]*functions?\b/i.test(polName) && !/\b(?:authenticated|anon\w*|users?|members?|customers?|visitors?|anyone|any|everyone|allow all|public|people|admins?|owners?|staff)\b(?!$)/i.test(polName);
     const own = `so a user can only ${p.action === "all" ? "reach" : p.action} their own rows (auth.uid() = the owner column; add that column if it's missing).`;
     const ask = forServer
-      ? `Its name says it is for the server. Check my code: if only server code using the service_role key ${addOnly ? "adds rows to" : "reads or changes"} "${table}", drop this policy and put nothing in its place, because service_role skips Row Level Security. If the app itself needs it too, write a policy for exactly those users. ${NEVER}`
+      ? `Its name says it is for the server. Check my code: if only server code using the service_role key ${addOnly ? "adds rows to" : "reads or changes"} "${table}", drop this policy and put nothing in its place, because service_role skips Row Level Security. Look at triggers and database functions that write to it too: one without SECURITY DEFINER runs as the signed-in user and fails once the policy is gone. If the app itself needs it too, write a policy for exactly those users. ${NEVER}`
       : addOnly
         ? `Tell me first whether "${table}" is meant to take rows from ${toAuthed ? "any signed-in user" : "strangers"} (a form, a waitlist, a log). If it is, keep it but make sure the new row can't claim to belong to someone else (set the owner column from auth.uid(), never from the request) and can't be flooded. If it isn't, rewrite it ${own}`
         : `Tell me first who is meant to use this rule. If each user has rows of their own, rewrite it ${own} If only admins should, check their role in a table users can't change. If only my server does, drop the policy: the service_role key skips Row Level Security. ${NEVER}`;

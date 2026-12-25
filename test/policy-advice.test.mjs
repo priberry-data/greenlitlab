@@ -6,7 +6,7 @@ import { scanFiles } from "../src/scan-files.mjs";
 const find = (policy) => scanFiles(new Map([["supabase/migrations/1_a.sql", `create table public.credits (id uuid, user_id uuid, n int);\nalter table public.credits enable row level security;\n${policy}`]])).findings.find((f) => f.id.startsWith("scan:policy-true"));
 
 test("a rule named for the server: drop it, don't give users their own rows", () => {
-  for (const name of ["Service role can manage credits", "service_role_all", "System can update credits", "Edge functions can write"]) {
+  for (const name of ["Service role can manage credits", "service_role_all", "System can update credits", "Edge functions can write", "telegram_state_service_all", "Service role can manage all policies"]) {
     const f = find(`create policy "${name}" on public.credits for all using (true);`);
     assert.equal(f.severity, "high", name);
     assert.match(f.fix, /^Drop the rule if only your server uses this table/, name);
@@ -19,7 +19,7 @@ test("any other rule: ask who it is for, and never the user's own balance", () =
   const f = find(`create policy "Allow all" on public.credits for all using (true);`);
   assert.match(f.prompt, /who is meant to use this rule.*auth\.uid\(\) = the owner column.*Don't let users change a row/s);
   assert.match(f.prompt, /Write this as a new migration, don't edit old ones, and show me the SQL\.$/);
-  for (const name of ["Customer services list", "Users can see systems", "observers"]) assert.doesNotMatch(find(`create policy "${name}" on public.credits for all using (true);`).fix, /^Drop/, name);
+  for (const name of ["Customer services list", "Users can see systems", "observers", "Authenticated users can create system logs", "Allow all on service requests", "Only service role or authenticated can log events"]) assert.doesNotMatch(find(`create policy "${name}" on public.credits for all using (true);`).fix, /^Drop/, name);
 });
 
 test("a rule that only adds rows: a contact form keeps working", () => {
