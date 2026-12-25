@@ -40,3 +40,16 @@ test("a view that skips Row Level Security: ask who reads it before changing it"
   assert.match(f.fix, /may come back empty with no error/);
   assert.match(f.prompt, /^My view "totals".*First list its columns, where my app reads it.*security_invoker = on\).*Don't open the tables underneath/s);
 });
+
+test("file storage: look at the upload paths before writing an own-folder rule", () => {
+  const f = (sql, id) => scanFiles(new Map([["supabase/migrations/1_a.sql", sql]])).findings.find((x) => x.id.startsWith(id));
+  const want = /First look at the paths my app uploads to: .*hides every file stored under any other path/;
+  assert.match(f("insert into storage.buckets (id, name, public) values ('invoices', 'invoices', true);", "scan:public-bucket").prompt, want);
+  assert.match(f("create policy a on storage.objects for select using (true);", "scan:storage-open").prompt, want);
+  assert.match(f("create policy a on storage.objects for delete using (true);", "scan:storage-open").prompt, want);
+});
+
+test("roles in user_metadata: list who has one before switching, and don't trust the old values", () => {
+  const f = scanFiles(new Map([["supabase/migrations/1_a.sql", "create table public.w (id int);\nalter table public.w enable row level security;\ncreate policy a on public.w for select using ((auth.jwt() -> 'user_metadata' ->> 'role') = 'admin');"]])).findings.find((x) => x.id.startsWith("scan:policy-user-metadata"));
+  assert.match(f.prompt, /list who has each role today and let me say who should: anyone could have given it to themselves/);
+});
