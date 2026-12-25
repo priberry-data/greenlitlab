@@ -511,6 +511,9 @@ const COMPARES_SECRET = {
   },
 };
 
+// "Each user reaches their own rows" is the wrong lock for a row the user must not edit: it would let them promote or pay themselves.
+const NEVER = "Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those.";
+
 // Code that runs in the visitor's browser, judged by where it lives and what it says about itself.
 function clientSide(name, text, project) {
   if (/(^|\/)(api|server|backend|functions|netlify\/functions|supabase\/functions|scripts|workers?|cron|jobs|lib\/server|routes\/api|app\/api|pages\/api)\//.test(name)) return false;
@@ -1232,7 +1235,7 @@ function scanPass(input, opts, doPass) {
       if (protectedTables.has(rawTable) || !usesSupabase) continue;
       const maybe = dynamic.has(rawTable) || conditionalRls.has(rawTable);
       const table = shown(rawTable);
-      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${conditionalRls.has(rawTable) ? " (A migration switches it on only under a condition, so check the live database.)" : maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. Show me the SQL.` });
+      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${conditionalRls.has(rawTable) ? " (A migration switches it on only under a condition, so check the live database.)" : maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. ${NEVER} Show me the SQL.` });
     }
 
   const openProfiles = new Map(); // table -> { everyone, where, contact, signedInCheck }
@@ -1315,7 +1318,6 @@ function scanPass(input, opts, doPass) {
     const addOnly = p.action === "insert";
     // "Service role can manage credits" with no role named: meant for the server, and open to everyone.
     const forServer = /\bservice[\s_-]*role\b|\bservice\b|\bserver\b|\bbackend\b|\bsystem\b|\bedge[\s_-]*functions?\b/i.test(polKey.slice(polKey.indexOf("|") + 1).replace(/_/g, " "));
-    const NEVER = "Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those.";
     const own = `so a user can only ${p.action === "all" ? "reach" : p.action} their own rows (auth.uid() = the owner column; add that column if it's missing).`;
     const ask = forServer
       ? `Its name says it is for the server. Check my code: if only server code using the service_role key ${addOnly ? "adds rows to" : "reads or changes"} "${table}", drop this policy and put nothing in its place, because service_role skips Row Level Security. If the app itself needs it too, write a policy for exactly those users. ${NEVER}`

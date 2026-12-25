@@ -11,9 +11,9 @@ import { fixtureKey, comparable } from "./snapshot.mjs";
 export * from "../src/scan.mjs";
 
 const SNAPSHOTS = JSON.parse(fs.readFileSync(new URL("./snapshots/scan-0.5.4.json", import.meta.url), "utf8"));
-// 0.6.5 rewrote the fix and the prompt for a rule that lets everyone in, on purpose (test/policy-advice.test.mjs tests
-// the new words). Its id, severity, place, title and reason must still be 0.5.4's.
-const REWORDED = /^scan:policy-true:/;
+// 0.6.5 rewrote the fix and the prompt for a rule that lets everyone in, and the prompt for a table without Row Level
+// Security, on purpose (test/policy-advice.test.mjs tests the new words). Its id, severity, place, title and reason must still be 0.5.4's.
+const REWORDED = /^scan:(policy-true|no-rls):/;
 const sameAsBefore = (r) => JSON.parse(JSON.stringify(r), (k, v) => (v && typeof v === "object" && REWORDED.test(v.id ?? "") ? { ...v, fix: undefined, prompt: undefined } : v));
 let checks = 0;
 let snapshots = 0;
