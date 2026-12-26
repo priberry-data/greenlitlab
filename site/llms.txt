@@ -37,6 +37,6 @@
 - Data Map: https://priberry.com/data-map/ : what personal data does your app hold, and who can read it? Reads a Supabase or Firebase project on your computer and draws a map, with a fix for every open place. `npx @priberry/datamap ./my-app`
 - Package Guard: https://priberry.com/package-guard/ : is that package real, and is it malware? Checks npm and PyPI packages before they are installed, by you or by your coding agent. `npx @priberry/pkgguard check`
 - Snapshot: https://priberry.com/snapshot/ : if your database vanished, could you get it back? Encrypted backups of a Supabase or Postgres database in storage you own, restored once to test them. `npx @priberry/snapshot doctor`
-- Crumple: https://crumple.priberry.com : crash-test your coding agent. `npx crumplelab attack`
+- Crumple: https://crumple.priberry.com : crash-test your coding agent. `npx crumplelab scan`
 - Tare: https://tare.priberry.com : what your agent wastes. `npx tarelab`
 - MarkOS: https://markos.priberry.com : an AI exec team on your own computer. `git clone https://github.com/priberry-data/markos && cd markos && ./install.sh`

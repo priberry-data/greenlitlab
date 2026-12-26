@@ -46,7 +46,7 @@
   <p>Vercel's block stops <b>new</b> versions. It doesn't update the one your visitors are using now.</p>
   <ul>
     <li><b>The easy way:</b> <a href="/">paste your app's address into Greenlit</a>. It reads the Next.js version your app states and tells you if it has this hole. It never tries the hole.</li>
-    <li><b>By hand:</b> open your app in a desktop browser, open the browser's console, type <code>next.version</code> and press Enter. Versions with the fix are 15.0.5, 15.1.9, 15.2.6, 15.3.6, 15.4.8, 15.5.7 and 16.0.7, and anything newer in the same line. (<a href="https://nextjs.org/blog/CVE-2025-66478">Next.js's list</a>)</li>
+    <li><b>By hand:</b> open your app in a desktop browser, open the browser's console, type <code>next.version</code> and press Enter. This hole is closed in 15.0.5, 15.1.9, 15.2.6, 15.3.6, 15.4.8, 15.5.7 and 16.0.7, and anything newer in the same line (<a href="https://nextjs.org/blog/CVE-2025-66478">Next.js's list</a>). Don't stop at those: newer critical holes were fixed later, in 15.5.28 and 16.4.1. <a href="#newer">What we know about them</a>.</li>
   </ul>
 
   <h2>3. Update Next.js</h2>
@@ -77,9 +77,17 @@ Then tell me the exact Next.js version in the lockfile.</code></pre>
   <p>The hole is closed only when the new version is live. Publish it, then <a href="/">check the address again</a>.</p>
   <p>Vercel advises changing all of your app's secret keys if it was online and not yet updated on 4 December 2025. We'd do the same for an app that went online with the hole later, because a stranger may have read them. Do it <b>after</b> the update is live, or the new keys can be read the same way. Start with payments, your database and your AI providers. <a href="/guides/leaked-api-key/">How to replace a key, step by step</a>.</p>
 
-  <h2>6. Who doesn't have this hole</h2>
-  <p>Next.js says that ordinary releases of versions 13 and 14 don't have it, and neither do apps built on the older Pages Router. Most apps made with Lovable or Bolt don't use Next.js at all.</p>
-  <p>Being past this hole isn't the same as being up to date. Other holes have been found since, so use the newest version in your line, and run <code>npm audit</code> now and then. It lists the known ones.</p>
+  <h2 id="newer">6. Newer critical holes: use 15.5.28 or 16.4.1 at the least</h2>
+  <p>Next.js published three more critical notes in September and October 2026. Each can let a stranger run code on some servers:</p>
+  <ul>
+    <li><b>Images:</b> two holes in the part that resizes images, <a href="https://github.com/vercel/next.js/security/advisories/GHSA-2xp9-vwfh-vxw4">one with AVIF files</a> and <a href="https://github.com/vercel/next.js/security/advisories/GHSA-2464-fhr4-w9xw">one with SVG files</a>. Next.js says the second needs a common kind of Linux server.</li>
+    <li><b>Windows:</b> <a href="https://github.com/vercel/next.js/security/advisories/GHSA-p293-qw3h-jr36">one hole</a> that matters only if your app runs on a Windows server.</li>
+  </ul>
+  <p>All three are closed in 15.5.28 and 16.4.1, and anything newer in the same line. The prompt above gets you there, because it asks for the newest version.</p>
+
+  <h2>7. If you're on Next.js 14 or older</h2>
+  <p>Next.js says that ordinary releases of versions 13 and 14 don't have the December 2025 hole, and neither do apps built on the older Pages Router. But the newer holes above list versions 13 and 14 too, and on 26 December 2026 neither line had a release that fixes them. Plan a move to 15 or 16.</p>
+  <p>Greenlit looks only for the December 2025 hole. To see every known one, run <code>npm audit</code> in your project's folder. Most apps made with Lovable or Bolt don't use Next.js at all.</p>
 
   <section class="cta">
     <h2>See if your live app has the hole</h2>
