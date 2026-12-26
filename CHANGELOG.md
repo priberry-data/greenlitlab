@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Says when a live Next.js app is behind three later critical fixes** (before 15.5.28, or 16.0.0 to 16.4.0). It appears only when a Next.js server answers and the page has an image that Next.js resizes, because two of the holes are in that feature. Whether they reach the app depends on its host, so the finding is low. It never appears beside the December 2025 finding, because one update closes both.
+
 ## 0.6.6
 
 - **Finds a Next.js version with the critical hole of December 2025** (CVE-2025-55182, "React2Shell"), from the app's address alone. A Next.js app that uses the App Router states its version in a script every visitor downloads, and Greenlit now reads it. It only reads: it never tries the hole.

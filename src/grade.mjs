@@ -10,7 +10,7 @@
 // the app is yours.
 // No Node-only imports here: the same code runs in the CLI and in the web check on Cloudflare.
 import { SEVERITY } from "./severity.mjs";
-import { appRouterVersion, isAffected, hasNextServer } from "./next-version.mjs";
+import { appRouterVersion, isAffected, hasNextServer, hasNewerHole } from "./next-version.mjs";
 
 // [pattern, id, what it is, what a stranger can do with it, where to revoke it]
 const SECRETS = [
@@ -328,6 +328,10 @@ const P = {
     first: null,
     prompt: `My live app runs a version of Next.js with a critical security hole (CVE-2025-55182, also called React2Shell). Update Next.js to the newest ${major} version (for example: npm install next@${major}), update eslint-config-next to the same version if I use it, and keep only one lockfile. Run the build and fix anything that breaks, then show me the version it now uses. Remind me to publish the new version, and then to replace every secret key this app uses, because a stranger could have read them before the update. Don't print any key.`,
   }),
+  nextNewer: (major, old) => ({
+    first: null,
+    prompt: `My live app runs a version of Next.js that is missing critical security fixes (https://greenlit.priberry.com/guides/vulnerable-nextjs/). ${old ? "Move it to the newest Next.js 15, following the official upgrade guide on nextjs.org, one major version at a time" : `Update Next.js to the newest ${major} version (for example: npm install next@${major})`}, and update eslint-config-next to the same version if I use it. Run the build and fix anything that breaks, then show me the version it now uses: it has to be at least 15.5.28 or 16.4.1. Remind me to publish the new version.`,
+  }),
   framing: () => ({
     first: null,
     prompt: "Any other website can show my app inside a hidden frame and trick my users into clicking things (clickjacking). Add the response header `Content-Security-Policy: frame-ancestors 'self'` (or `X-Frame-Options: DENY`) in my host's header settings, redeploy, and confirm the header is there. If this host doesn't let me set response headers, say so plainly instead of adding a meta tag, because a meta tag can't do this. Then tell me what my options are.",
@@ -517,6 +521,22 @@ export async function siteScan(target, { mine = false, fetcher = fetch, allowUrl
       fix: `Update Next.js to the newest ${major} version, publish, then replace your secret keys.`,
       ...P.nextHole(major),
     });
+  } else if (hasNextServer(page.headers) && /["'\s,(]\/_next\/image\?url=/.test(page.text)) {
+    // Only with an image on the page that Next.js resizes: 511 of 558 AI-built apps we read have that turned off.
+    const behind = bundles.find((b) => hasNewerHole(appRouterVersion(b.text)));
+    if (behind) {
+      const old = /^1[0-4]\./.test(appRouterVersion(behind.text));
+      const major = old ? "15" : appRouterVersion(behind.text).split(".")[0];
+      add({
+        id: "next:newer-holes",
+        severity: "low",
+        where: behind.where,
+        title: "Your Next.js version is missing critical security fixes",
+        why: "Critical holes fixed in 2026 can let a stranger run code on a server that resizes images for Next.js, and your page uses that feature. Whether they reach your app depends on where it's hosted, which Greenlit can't judge. It read the version your app states; it didn't try anything.",
+        fix: old ? "Move to Next.js 15, test your app, then publish. Older versions had no release with all the fixes on 26 December 2026." : `Update Next.js to the newest ${major} version, then publish.`,
+        ...P.nextNewer(major, old),
+      });
+    }
   }
 
   // Code can mention more than one Supabase project (an old one, a demo). The public key names the real one.

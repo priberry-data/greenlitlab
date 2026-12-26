@@ -36,10 +36,14 @@ function compare(a, b) {
   }
   return 0;
 }
-export function isAffected(version) {
+const within = (ranges) => (version) => {
   const v = parse(version);
-  return !!v && RANGES.some(([from, to]) => compare(v, parse(from)) >= 0 && compare(v, parse(to)) < 0);
-}
+  return !!v && ranges.some(([from, to]) => compare(v, parse(from)) >= 0 && compare(v, parse(to)) < 0);
+};
+export const isAffected = within(RANGES);
+// Three later critical holes, in resizing images and on Windows servers. From outside nobody can tell whether they
+// reach this app, so grade.mjs keeps them small. Sources: the comment above NEWER in launch-blockers' next-hole.mjs.
+export const hasNewerHole = within([["10.0.0", "15.5.28"], ["16.0.0", "16.4.1"]]);
 
 const RUNTIME = /window\.next\s*=\s*\{\s*version\s*:\s*["'`](\d+\.\d+\.\d+[0-9A-Za-z.-]*)["'`]\s*,\s*appDir\s*:\s*(?:!0|true)\b/;
 // The App Router's version, from one script's text. Apps on the older Pages Router don't match: they aren't affected.
