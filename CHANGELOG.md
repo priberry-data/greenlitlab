@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.7
 
 - **Says when a live Next.js app is behind three later critical fixes** (before 15.5.28, or 16.0.0 to 16.4.0). It appears only when a Next.js server answers and the page has an image that Next.js resizes, because two of the holes are in that feature. Whether they reach the app depends on its host, so the finding is low. It never appears beside the December 2025 finding, because one update closes both.
 
@@ -126,7 +126,7 @@ Hand-checked against real public Lovable projects (25 November 2026). Each wrong
 - `greenlit scan` no longer raises an alarm for `verify_jwt = false` on a webhook whose code verifies the sender's signature (Stripe, Svix, GitHub and others): it's reported as low, to confirm the check runs first.
 - `greenlit scan` reads Firebase rules: `firestore.rules`, `storage.rules` and `database.rules.json`. A rule of `if true`, or Firebase's test-mode date rule, is reported with a fix prompt (critical for database data and anything writable, high for a public read of files, which may be intended). Open Firebase rules are a common cause of leaks from mobile and AI apps.
 
-## Unreleased (website only)
+## 0.6.7 (website only)
 
 - "Tell me when it opens" takes an optional email, kept with the app's address only to write once on the day weekly re-checks open.
 - The site counts, with no address and nothing about the visitor, how often the same browser checks an app again (the same day, after a fix, or a later day) and how many apps get each grade. Visits from our own test browsers are left out.
