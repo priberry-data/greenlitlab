@@ -28,7 +28,7 @@
 <a class="skip" href="#main">skip to content</a>
 
 <header class="bar" role="banner">
-  <a class="home" href="./" aria-label="launch blockers home"><span class="logo" aria-hidden="true">■</span>launch blockers<span class="dim ver"> <!--v-->0.6.0<!--/v--></span></a>
+  <a class="home" href="./" aria-label="launch blockers home"><span class="logo" aria-hidden="true">■</span>launch blockers<span class="dim ver"> <!--v-->0.7.0<!--/v--></span></a>
   <nav aria-label="Sections">
     <a href="#patterns"><kbd>1</kbd>patterns</a>
     <a href="#guard"><kbd>2</kbd>guard</a>
@@ -45,7 +45,7 @@
 <main id="main">
 
 <section class="hero" aria-labelledby="hero-title">
-  <pre class="boot dim" aria-hidden="true">launch-blockers v<!--v-->0.6.0<!--/v--> · (c) 2026 priberry
+  <pre class="boot dim" aria-hidden="true">launch-blockers v<!--v-->0.7.0<!--/v--> · (c) 2026 priberry
 patterns ............... <!--n-->19<!--/n--><span class="x">  each one on the public record</span>
 sources ................ linked<span class="x">  incidents, studies and the platforms' own rules</span>
 network ................ off<span class="x">  nothing is sent or downloaded at deploy time</span>
@@ -136,7 +136,7 @@ launch-blockers · <span class="ok">CLEAR</span></pre>
   <h3 id="ai-bill">plus the AI bill check</h3>
   <p>The same <code>launch-blockers check</code> finds paid AI calls (OpenAI, Anthropic, Gemini and others) that anyone on the internet can make you pay for: no sign-in, no request limit, no spending cap. About 7 in 10 AI-built apps with an AI feature would let a stranger run up the bill (<a href="https://priberry.com/research/ai-bill/">the study</a>). It isn't a data leak, so it isn't counted above. The analysis is <a href="https://priberry.com/meterlock/">Meterlock</a>'s.</p>
   <h3 id="nextjs">plus the Next.js check</h3>
-  <p>The same <code>launch-blockers check</code> blocks a Next.js version with the critical hole of December 2025, which lets a stranger run code on your server. Of 259 public AI-built Next.js apps saved after the fix came out, 21 still locked one (<a href="https://priberry.com/research/nextjs-critical-hole/">the study</a>). It looks for that one hole; for every known one, run <code>npm audit</code> too.</p>
+  <p>The same <code>launch-blockers check</code> blocks a Next.js version with the critical hole of December 2025, which lets a stranger run code on your server. Of 259 public AI-built Next.js apps saved after the fix came out, 21 still locked one (<a href="https://priberry.com/research/nextjs-critical-hole/">the study</a>). It also lists apps behind <a href="https://greenlit.priberry.com/guides/vulnerable-nextjs/#newer">three later critical fixes</a>, without blocking, because those holes matter only on some servers. For every known hole, run <code>npm audit</code> too.</p>
   <h3 id="toolchain">plus <!--tc-->18<!--/tc--> AI toolchain checks</h3>
   <p>The same <code>launch-blockers check</code> reads the agent setup a repository ships: hooks that download and run code, MCP servers started unpinned or from a downloaded script, pre-approved shell commands, agent workflows on <code>pull_request_target</code>, and invisible text in the files agents read. They aren't leak patterns, so they aren't counted above. The rules are <a href="https://crumple.priberry.com">Crumple</a>'s, from one shared file.</p>
 <!--tc-list-->
@@ -243,7 +243,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: priberry-data/launch-blockers@v0</span></pre>
   <p>The step fails when the check answers BLOCKED, and the job summary lists each blocker with its file, line and fix. Add <code>with: path: apps/web</code> for another folder, or <code>fail-on: never</code> to report without failing. It runs one exact launch-blockers version from npm, needs no token, and your code isn't uploaded. <a href="https://github.com/priberry-data/launch-blockers#github-action">More in the README</a>.</p>
-  <p class="dim">Version <!--v-->0.6.0<!--/v-->. Tell us what breaks: <a href="mailto:hello@priberry.com?subject=launch%20blockers">hello@priberry.com</a> · <a href="https://github.com/priberry-data/launch-blockers/issues">github issues</a></p>
+  <p class="dim">Version <!--v-->0.7.0<!--/v-->. Tell us what breaks: <a href="mailto:hello@priberry.com?subject=launch%20blockers">hello@priberry.com</a> · <a href="https://github.com/priberry-data/launch-blockers/issues">github issues</a></p>
 </section>
 
 </main>
