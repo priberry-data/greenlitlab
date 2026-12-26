@@ -21,6 +21,7 @@ Runs on Mac, Windows and Linux (Node 20+).
 | Secret keys in the JavaScript every visitor downloads: 32 kinds, including Stripe, OpenAI, Anthropic, OpenRouter, Gemini, AWS, GitHub, Supabase secret keys, Telegram bots, private keys and service-account JSON | everywhere |
 | A Supabase `service_role` key in the browser | everywhere |
 | Source maps that hand out your source code | everywhere |
+| A Next.js version with the critical hole of December 2025 | everywhere |
 | Clickjacking (no `frame-ancestors` or `X-Frame-Options`) and no Content-Security-Policy | everywhere |
 | Supabase tables anyone can read with the public key | your own app: `--mine` |
 | Supabase storage buckets that list their files to anyone | your own app: `--mine` |
@@ -78,7 +79,7 @@ The last result for each app is kept in `~/.greenlit/sites/` (grade, finding ids
 Add Greenlit as an MCP server:
 
 ```json
-{ "mcpServers": { "greenlit": { "command": "npx", "args": ["-y", "greenlitlab@0.6.5", "mcp"] } } }
+{ "mcpServers": { "greenlit": { "command": "npx", "args": ["-y", "greenlitlab@0.6.6", "mcp"] } } }
 ```
 
 Then ask your agent to check the app it just deployed and apply the fixes. The `greenlit_check` tool returns the grade, every finding and its fix prompt.

@@ -3,12 +3,14 @@
 //   - secret keys inside the JavaScript every visitor downloads
 //   - a Supabase or Firebase database that anyone can read with the app's public key (with --mine only)
 //   - source maps that hand out the whole source code
+//   - a Next.js version with the critical hole of December 2025
 // Every finding comes with a fix prompt to paste back into the app builder, and running the check again
 // shows what got fixed. It reads only what the site serves to every visitor. The database checks ask for
 // a row count (Supabase) or a single document name (Firebase), never for data, and run only when you say
 // the app is yours.
 // No Node-only imports here: the same code runs in the CLI and in the web check on Cloudflare.
 import { SEVERITY } from "./severity.mjs";
+import { appRouterVersion, isAffected, hasNextServer } from "./next-version.mjs";
 
 // [pattern, id, what it is, what a stranger can do with it, where to revoke it]
 const SECRETS = [
@@ -322,6 +324,10 @@ const P = {
     first: "Assume anyone can now download your whole code history, including any key ever committed: revoke and replace those keys.",
     prompt: "My live site serves its .git folder, so anyone can download my whole code history. Change the deployment so the .git folder is never uploaded or served (deploy only the build output folder), redeploy, and confirm that opening /.git/config on the live site returns \"not found\".",
   }),
+  nextHole: (major) => ({
+    first: null,
+    prompt: `My live app runs a version of Next.js with a critical security hole (CVE-2025-55182, also called React2Shell). Update Next.js to the newest ${major} version (for example: npm install next@${major}), update eslint-config-next to the same version if I use it, and keep only one lockfile. Run the build and fix anything that breaks, then show me the version it now uses. Remind me to publish the new version, and then to replace every secret key this app uses, because a stranger could have read them before the update. Don't print any key.`,
+  }),
   framing: () => ({
     first: null,
     prompt: "Any other website can show my app inside a hidden frame and trick my users into clicking things (clickjacking). Add the response header `Content-Security-Policy: frame-ancestors 'self'` (or `X-Frame-Options: DENY`) in my host's header settings, redeploy, and confirm the header is there. If this host doesn't let me set response headers, say so plainly instead of adding a meta tag, because a meta tag can't do this. Then tell me what my options are.",
@@ -492,6 +498,25 @@ export async function siteScan(target, { mine = false, fetcher = fetch, allowUrl
       if (r.status === 200 && /^\s*\{[\s\S]*"(version|mappings|sources)"/.test(r.text))
         add({ id: "sourcemaps", severity: "medium", where: new URL(mapUrl).pathname, title: "Source maps are public", why: "Anyone can read your app's original source code, including comments and any logic you assumed was hidden.", fix: "Turn off source maps in production builds (for Vite: build.sourcemap = false).", ...P.sourceMaps() });
     }
+  }
+
+  // The version itself isn't shown: the owner doesn't need it for the fix, and nobody else should get it from us.
+  const nextBundle = bundles.find((b) => isAffected(appRouterVersion(b.text)));
+  if (nextBundle) {
+    const major = appRouterVersion(nextBundle.text).split(".")[0];
+    const server = hasNextServer(page.headers);
+    const hole = "The hole was made public on 3 December 2025 (CVE-2025-55182, also called React2Shell). Attackers have used it widely.";
+    add({
+      id: "next:critical-hole",
+      severity: server ? "critical" : "medium",
+      where: nextBundle.where,
+      title: server ? "Your Next.js version has a critical security hole" : "Your app was built with a Next.js version that has a critical security hole",
+      why: server
+        ? `With one request and no login, a stranger may be able to run their own code on your server and read your secret keys and data. ${hole} Some hosts block the known attacks, but only an update closes the hole. Greenlit read the version your app states; it didn't try the hole.`
+        : `${hole} It lets a stranger run code on a Next.js server. Greenlit couldn't tell whether your app has one, or is only plain files, which this hole doesn't affect. Update either way.`,
+      fix: `Update Next.js to the newest ${major} version, publish, then replace your secret keys.`,
+      ...P.nextHole(major),
+    });
   }
 
   // Code can mention more than one Supabase project (an old one, a demo). The public key names the real one.

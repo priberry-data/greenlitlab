@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6
+
+- **Finds a Next.js version with the critical hole of December 2025** (CVE-2025-55182, "React2Shell"), from the app's address alone. A Next.js app that uses the App Router states its version in a script every visitor downloads, and Greenlit now reads it. It only reads: it never tries the hole.
+- With a sign that a Next.js server answers, the finding is critical, so the grade is F. Without one (a static export, or a host that hides it), it's medium.
+- The exact version isn't shown in the result. Fixed versions and apps on the older Pages Router aren't flagged.
+- We tried it on six small Next.js apps we built ourselves: two affected, two fixed, one on the Pages Router and one static export. All six came out right. It looks for this one hole; for a full list of known holes, run `npm audit` in your project.
+- `scan` is unchanged.
+
 ## 0.6.5 (25 December 2026)
 
 - **Finds functions their own migration failed to lock.** On Supabase a new function can be called by the public in two ways: Postgres gives it to PUBLIC, and Supabase gives it to `anon` by name. `revoke … from public` alone leaves the second one, and `from anon` alone leaves the first. `scan` used to take either as closed. It now says "Anyone can still call …: the revoke missed anon" (or PUBLIC): **high** when the function was meant for the server only, **medium** when it was meant for signed-in users.

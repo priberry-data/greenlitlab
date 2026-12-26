@@ -109,6 +109,7 @@
     <dl class="checks">
       <div><dt>Secret keys in your code</dt><dd>32 kinds, from Stripe, OpenAI, OpenRouter and AWS to Telegram bots and private keys, that anyone can copy from the JavaScript your site sends. One already leaked? <a href="/blockers/key-panic/">Key Panic</a> lists what to do, in order.</dd><span class="scope">on the web</span></div>
       <div><dt>Your database's master key</dt><dd>A Supabase <code>service_role</code> or <code>sb_secret_</code> key in the browser lets anyone read and change everything.</dd><span class="scope">on the web</span></div>
+      <div><dt>A Next.js version with a known critical hole</dt><dd>The hole of December 2025 lets a stranger run code on your server. Greenlit reads the version your app states.</dd><span class="scope">on the web</span></div>
       <div><dt>Your source code, handed out</dt><dd>Source maps that let anyone download the code behind your app.</dd><span class="scope">on the web</span></div>
       <div><dt>Clickjacking and missing headers</dt><dd>The settings that stop other sites from framing your app or injecting scripts into it.</dd><span class="scope">on the web</span></div>
       <div><dt>Leftovers that break a live app</dt><dd>A page still pointing at a developer's computer, payments in test mode, a test email sender, a default title, or a setting that hides you from Google.</dd><span class="scope">on the web</span></div>
