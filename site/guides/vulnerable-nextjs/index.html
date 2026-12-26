@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>“Vulnerable version of Next.js detected”: what to do · Greenlit</title>
+<meta name="description" content="Vercel or v0 won't publish your app because of its Next.js version? What the message means, how to fix it with one prompt, and what to do about the version that is already live.">
+<link rel="canonical" href="https://greenlit.priberry.com/guides/vulnerable-nextjs/">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Greenlit">
+<meta property="og:title" content="“Vulnerable version of Next.js detected”: what to do">
+<meta property="og:description" content="What the message means, one prompt that fixes it, and what to do about the version that is already live.">
+<meta property="og:url" content="https://greenlit.priberry.com/guides/vulnerable-nextjs/">
+<meta property="og:image" content="https://greenlit.priberry.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css?v=0.4.5">
+<link rel="stylesheet" href="/guide.css?v=3">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "“Vulnerable version of Next.js detected”: what to do", "description": "Vercel or v0 won't publish your app because of its Next.js version? What the message means, how to fix it with one prompt, and what to do about the version that is already live.", "url": "https://greenlit.priberry.com/guides/vulnerable-nextjs/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/vulnerable-nextjs/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-26"}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="mark" href="/" aria-label="Greenlit home">greenl<span class="i">ı</span>t</a>
+  <nav aria-label="Sections">
+    <a href="/guides/">Guides</a>
+    <a href="/">Check your app</a>
+    <a class="gh" href="https://github.com/priberry-data/greenlitlab">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<article class="guide">
+  <p class="eyebrow">Guide · Next.js, v0 and Vercel</p>
+  <h1>“Vulnerable version of Next.js detected”: what to do</h1>
+  <p class="lede">Your app isn't broken. Vercel stopped it because its version of Next.js has a serious security hole. The fix is an update, and it often takes one prompt. But if an older copy of the app is already live, that copy may still have the hole.</p>
+  <p class="meta">Updated 26 December 2026. We checked the steps against Vercel's and Next.js's own pages that day.</p>
+
+  <h2>1. What the message means</h2>
+  <p>Next.js is the framework that v0 and many other builders use to make your app. In December 2025 a critical hole in it was made public, often called React2Shell. On an app with the hole, a stranger can run their own code on your server, with no login. That can give them your secret keys and your data.</p>
+  <p>Since 5 December 2025, <a href="https://vercel.com/changelog/new-deployments-of-vulnerable-next-js-applications-are-now-blocked-by">Vercel refuses to publish</a> new versions of an app that still has it. The message is doing its job.</p>
+
+  <h2>2. Check the copy that is already live</h2>
+  <p>Vercel's block stops <b>new</b> versions. It doesn't update the one your visitors are using now.</p>
+  <ul>
+    <li><b>The easy way:</b> <a href="/">paste your app's address into Greenlit</a>. It reads the Next.js version your app states and tells you if it has this hole. It never tries the hole.</li>
+    <li><b>By hand:</b> open your app in a desktop browser, open the browser's console, type <code>next.version</code> and press Enter. Versions with the fix are 15.0.5, 15.1.9, 15.2.6, 15.3.6, 15.4.8, 15.5.7 and 16.0.7, and anything newer in the same line. (<a href="https://nextjs.org/blog/CVE-2025-66478">Next.js's list</a>)</li>
+  </ul>
+
+  <h2>3. Update Next.js</h2>
+  <p><b>In v0:</b> if the publish window offers <b>Fix with v0</b>, try that first. If it isn't there or doesn't work, paste the prompt below into the chat.</p>
+  <p><b>In any other builder or coding agent:</b> paste the same prompt.</p>
+<pre><code>My app uses a version of Next.js with a critical security hole
+(CVE-2025-55182, also called React2Shell).
+1. Update Next.js to the newest version in the same major line:
+   next@15 if I'm on 15, next@16 if I'm on 16.
+2. If I use eslint-config-next, set it to the same version.
+3. Update the lockfile too. If there is more than one lockfile,
+   ask me which package manager I use and keep only that one.
+4. Run the build and fix anything that breaks.
+Then tell me the exact Next.js version in the lockfile.</code></pre>
+  <p><b>On your own computer,</b> run this in the project's folder (use <code>next@16</code> if you're on 16), then commit the changed files:</p>
+<pre><code>npm install next@15</code></pre>
+  <p>Vercel also has a tool that does the update for you: <code>npx fix-react2shell-next</code>. (<a href="https://vercel.com/kb/bulletin/react2shell">Vercel's guide</a>)</p>
+
+  <h2>4. Still refused after the update?</h2>
+  <ul>
+    <li><b>The lockfile wasn't updated.</b> This file (<code>package-lock.json</code>, <code>pnpm-lock.yaml</code>, <code>yarn.lock</code> or <code>bun.lock</code>) decides which version really gets installed. It has to change along with <code>package.json</code>.</li>
+    <li><b>There are two lockfiles,</b> and the old one still asks for the old version. Keep the one for the package manager you use.</li>
+    <li><b>The change was never saved to your project.</b> If you publish from GitHub, check that both files changed there too.</li>
+  </ul>
+  <div class="note"><p>Vercel has a setting that turns this block off. Don't use it to get past the message: it publishes the app with the hole still open.</p></div>
+
+  <h2>5. Publish, then change your secret keys</h2>
+  <p>The hole is closed only when the new version is live. Publish it, then <a href="/">check the address again</a>.</p>
+  <p>Vercel advises changing all of your app's secret keys if it was online and not yet updated on 4 December 2025. We'd do the same for an app that went online with the hole later, because a stranger may have read them. Do it <b>after</b> the update is live, or the new keys can be read the same way. Start with payments, your database and your AI providers. <a href="/guides/leaked-api-key/">How to replace a key, step by step</a>.</p>
+
+  <h2>6. Who doesn't have this hole</h2>
+  <p>Next.js says that ordinary releases of versions 13 and 14 don't have it, and neither do apps built on the older Pages Router. Most apps made with Lovable or Bolt don't use Next.js at all.</p>
+  <p>Being past this hole isn't the same as being up to date. Other holes have been found since, so use the newest version in your line, and run <code>npm audit</code> now and then. It lists the known ones.</p>
+
+  <section class="cta">
+    <h2>See if your live app has the hole</h2>
+    <p>Paste your app's address. Greenlit reads only what any visitor's browser gets, grades it from A to F, and writes a fix prompt for each problem. Free, no sign-up.</p>
+    <a class="go" href="/">Check your app</a>
+  </section>
+
+  <section class="more">
+    <p><b>More guides</b></p>
+    <ul>
+      <li><a href="/guides/leaked-api-key/">I leaked an API key in my frontend. What now?</a></li>
+      <li><a href="/guides/ai-bill-spike/">My AI bill suddenly jumped. What now?</a></li>
+    </ul>
+  </section>
+  <h2>What we found in real apps</h2>
+  <ul>
+    <li><a href="https://priberry.com/research/nextjs-critical-hole/">About 1 in 12 AI-built Next.js apps saved after the fix came out still ask for a version with the hole</a></li>
+  </ul>
+</article>
+</main>
+
+<footer class="foot wrap">
+  <span class="mark small">greenl<span class="i">ı</span>t</span>
+  <span>Made by <a href="https://priberry.com">Priberry</a>, the crash-test lab for AI agents. Also: <a href="/blockers/">Launch Blockers</a>, the documented leaks, checked before you deploy · <a href="https://priberry.com/rolelock/">Rolelock</a>, can your users raise their own role · <a href="https://priberry.com/meterlock/">Meterlock</a>, can a stranger run up your AI bill · <a href="https://priberry.com/data-map/">Data Map</a>, what personal data does your app hold, and who can read it · <a href="https://priberry.com/package-guard/">Package Guard</a>, is that package real, and is it malware · <a href="https://priberry.com/snapshot/">Snapshot</a>, if your database vanished, could you get it back · <a href="https://crumple.priberry.com">Crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">Tare</a>, what your agent wastes · <a href="https://markos.priberry.com">MarkOS</a>, an AI exec team on your own computer.</span>
+  <span><a href="/">Greenlit</a> · <a href="/blockers/">Launch Blockers</a> · <a href="/blockers/key-panic/">Key Panic</a> · <a href="https://priberry.com/research/">Research</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
+</footer>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a18f85d41ea64b02bb47e6ca80b4f81c"}'></script>
+</body>
+</html>
