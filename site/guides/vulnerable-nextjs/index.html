@@ -83,6 +83,7 @@ Then tell me the exact Next.js version in the lockfile.</code></pre>
     <li><b>Images:</b> two holes in the part that resizes images, <a href="https://github.com/vercel/next.js/security/advisories/GHSA-2xp9-vwfh-vxw4">one with AVIF files</a> and <a href="https://github.com/vercel/next.js/security/advisories/GHSA-2464-fhr4-w9xw">one with SVG files</a>. Next.js says the second needs a common kind of Linux server.</li>
     <li><b>Windows:</b> <a href="https://github.com/vercel/next.js/security/advisories/GHSA-p293-qw3h-jr36">one hole</a> that matters only if your app runs on a Windows server.</li>
   </ul>
+  <p><b>Do the image holes reach your app?</b> Open the file <code>next.config</code> in your project. If it says <code>unoptimized: true</code> under <code>images</code>, Next.js doesn't resize images, and the part with those two holes answers "not found". Many apps made with v0 are set up this way. Leave the setting as it is, and still update when you can.</p>
   <p>All three are closed in 15.5.28 and 16.4.1, and anything newer in the same line. The prompt above gets you there, because it asks for the newest version.</p>
 
   <h2>7. If you're on Next.js 14 or older</h2>
