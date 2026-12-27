@@ -234,6 +234,7 @@ export function explainError(message) {
   const m = String(message);
   if (m.startsWith("editor link: ")) return m.slice(13);
   const code = Number((m.match(/\((\d{3})\)$/) || [])[1]);
+  if (/^"(https?:\/\/)?(localhost(?=[:\/"])|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]|[\w-]+\.local\b)/i.test(m)) return "That address works only on your own computer or network. Greenlit grades the published app. To check before you publish, run npx greenlitlab scan in your project folder.";
   if (/look like a web address/.test(m)) return "That doesn't look like a web address. Try something like myapp.lovable.app.";
   if (/isn't a web page/.test(m)) return "That address isn't a web page. Enter the address people open to use your app.";
   if (code === 404) return "That address answered \"not found\". Check it's the live address of your app (open it in your browser first).";
@@ -559,6 +560,9 @@ export async function siteScan(target, { mine = false, fetcher = fetch, allowUrl
 
   // Supabase: with the public anon key, which tables can anyone read?
   let tables = null;
+  // The owner asked for the database checks: say so when there was nothing to run them on, or an A reads as "database fine".
+  if (mine && !supabase && !firebase && !noCodeRead)
+    add({ id: "coverage:no-database", severity: "info", where: "your app's scripts", title: "No database was checked", why: "The code your app sends to visitors names no Supabase or Firebase project, so there was nothing to test. That's normal when only your server talks to the database, or when it's another kind of database.", fix: "If your app keeps data, run npx greenlitlab scan in its project folder: it reads the database rules in your files." });
   let tablesTested = 0;
   let dbBlind = false;
   let tablesListed = false;
@@ -1068,9 +1072,9 @@ export function renderSite(r, change, { color = true, mine = r.mine } = {}) {
   }
   if (r.supabase?.checked) L.push(dim(`Supabase: ${r.supabase.tablesTested} table${r.supabase.tablesTested === 1 ? "" : "s"} tested with the public key, ${r.supabase.readable.length} readable by anyone.${r.supabase.tablesListed ? "" : " Only tables named in your app's code could be tested; Supabase's Security Advisor lists them all."}`));
   else if (mine && r.supabase) L.push(dim("Supabase: no tables were tested. See the note above."));
-  L.push(dim(`Read only what the site serves to every visitor${mine ? "; database checked with counts and names only, never data" : ""}.`));
+  L.push(dim(`Read only what the site serves to every visitor${mine && (r.supabase?.checked || r.firebase?.checked) ? "; database checked with counts and names only, never data" : ""}.`));
   if (n) {
-    L.push(dim(`Fix the red items first, one prompt at a time. Copy one prompt: npx greenlitlab ${new URL(r.url).host}${mine ? " --mine" : ""} --prompt 1 | pbcopy  (or --prompt all for every fix in one)`));
+    L.push(dim(`Fix the red items first, one prompt at a time. Copy one prompt: npx greenlitlab ${new URL(r.url).host}${mine ? " --mine" : ""} --prompt 1${{ darwin: " | pbcopy", win32: " | clip" }[globalThis.process?.platform] ?? ""}  (or --prompt all for every fix in one)`));
     L.push(dim("After the fixes are live, run this same command again: it shows what got fixed."));
   } else if (r.grade === "A" || r.grade === "B") {
     // A pass from outside isn't the whole answer: say where to look next.

@@ -20,7 +20,7 @@ const HELP = `greenlit ${VERSION}: is your AI-built app safe to launch?
 
   npx greenlitlab <url>                grade an app from what every visitor can see
   npx greenlitlab <url> --mine         your own app: also check which database tables anyone can read
-  npx greenlitlab <url> --prompt 1     print just fix prompt 1, to copy (add | pbcopy on a Mac)
+  npx greenlitlab <url> --prompt 1     print just fix prompt 1, to copy (add | pbcopy on a Mac, | clip on Windows)
   npx greenlitlab <url> --prompt all   every fix in one prompt, worst first
   npx greenlitlab <url> --json         the full result as JSON
   npx greenlitlab <url> --fail-on high exit 1 if anything this serious is found (for CI)
@@ -55,6 +55,9 @@ try {
 
 if (opt.version) {
   console.log(VERSION);
+} else if (!opt.help && !positionals[0] && (opt.mine || opt.prompt || opt.json || opt["fail-on"])) {
+  console.error("greenlit: which app? Add its address, like npx greenlitlab myapp.lovable.app" + (opt.mine ? " --mine" : ""));
+  process.exit(2);
 } else if (opt.help || !positionals[0]) {
   // On its own in a wide terminal, Greenlit says hello with its welcome screen; --help, pipes, CI,
   // NO_COLOR and narrow windows get the full plain help.
@@ -102,6 +105,10 @@ if (opt.version) {
         console.log(`greenlit advisor: Supabase's Security Advisor, in plain words.\n\n${ADVISOR_HOW}`);
         process.exit(2);
       }
+      if (file && file !== "-" && !fs.existsSync(file)) {
+        console.error(`greenlit: there's no file called ${file} here. Save your advisor results to a file first; run npx greenlitlab advisor to see how.`);
+        process.exit(2);
+      }
       const r = fromAdvisor(fs.readFileSync(!file || file === "-" ? 0 : file, "utf8"));
       finish(r, `Supabase advisor · ${r.lints - r.skipped} result${r.lints - r.skipped === 1 ? "" : "s"}, in plain words${r.skipped ? ` (${r.skipped} unreadable item${r.skipped === 1 ? "" : "s"} skipped)` : ""}`, { empty: "The advisor reported nothing.", footer: "These come from Supabase's own advisor. Greenlit translated them and wrote the prompts; it did not check them itself." });
     } else {
@@ -136,6 +143,11 @@ if (opt.version) {
     process.exit(2);
   }
   const target = positionals[0];
+  // A folder isn't an address: "greenlit ." or "greenlit ./my-app".
+  if (/^(\.{0,2}[\\/]|\.{1,2}$|~|[A-Za-z]:[\\/])/.test(target)) {
+    console.error(`greenlit: ${target} is a folder, not a web address. To read a project's files, run npx greenlitlab scan ${target}`);
+    process.exit(2);
+  }
   const quiet = opt.json || opt.prompt || !process.stderr.isTTY;
   const frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
   let i = 0;
@@ -146,7 +158,8 @@ if (opt.version) {
   } catch (e) {
     if (timer) (clearInterval(timer), process.stderr.write("\r\x1b[K"));
     console.error(`greenlit: ${explainError(e.message)}`);
-    process.exit(1);
+    // With --fail-on, 1 means "a problem was found". Not being able to check is a 3, as in scan.
+    process.exit(opt["fail-on"] ? 3 : 1);
   }
   if (timer) (clearInterval(timer), process.stderr.write("\r\x1b[K"));
 
