@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { siteScan, explainError, renderSite } from "../src/grade.mjs";
+import { siteScan, explainError, renderSite, compare } from "../src/grade.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "greenlit.mjs");
 const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", input: "" });
@@ -44,4 +44,11 @@ test("options without an address, a folder and a missing file are usage mistakes
 
 test("--fail-on: an app that couldn't be checked is a 3, not a 1", () => {
   assert.equal(run("http://localhost:3000", "--fail-on", "high").status, 3);
+});
+
+test("a note about what couldn't be checked is never listed as new or fixed", async () => {
+  const r = await siteScan("shop.example", { mine: true, fetcher: page("console.log('hello from the shop')") });
+  const without = { at: "2026-12-27", score: r.score, grade: r.grade, findings: r.findings.filter((f) => !f.id.startsWith("coverage:")) };
+  assert.deepEqual(compare(without, r).new, []);
+  assert.deepEqual(compare({ ...without, findings: r.findings }, { ...r, findings: without.findings }).fixed, []);
 });

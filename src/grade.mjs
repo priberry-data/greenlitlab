@@ -1007,6 +1007,8 @@ export const VERDICT = {
 
 // --- re-check ------------------------------------------------------------------------------------
 // What changed between two runs: fixed, still open, new.
+// Notes about what this check could see aren't problems, so they are never "new" or "fixed".
+const COVERAGE_NOTE = /^(coverage:|db:(skipped|not-found)$)/;
 export function compare(prev, result) {
   if (!prev) return null;
   const now = new Map(result.findings.map((f) => [f.id, f]));
@@ -1015,9 +1017,9 @@ export function compare(prev, result) {
     since: prev.at,
     before: { score: prev.score, grade: prev.grade },
     after: { score: result.score, grade: result.grade },
-    fixed: prev.findings.filter((f) => !now.has(f.id)).map((f) => f.title),
+    fixed: prev.findings.filter((f) => !now.has(f.id) && !COVERAGE_NOTE.test(f.id)).map((f) => f.title),
     open: result.findings.filter((f) => before.has(f.id)).map((f) => f.title),
-    new: result.findings.filter((f) => !before.has(f.id)).map((f) => f.title),
+    new: result.findings.filter((f) => !before.has(f.id) && !COVERAGE_NOTE.test(f.id)).map((f) => f.title),
   };
 }
 
