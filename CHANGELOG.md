@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.8
+
+- **`--mine` no longer says "database checked" when it found no database.** If the code your app sends to visitors names no Supabase or
+  Firebase project, there was nothing to test, and the report now says that and points to `npx greenlitlab scan`. The grade is the same.
+- An address on your own computer, such as `localhost:3000`, gets an explanation and the command that reads your project's files instead.
+- With `--fail-on`, an app that couldn't be reached is exit code 3 ("not checked"), as in `scan`. It was 1, the code for "problem found".
+  Both still fail a CI job.
+- Options without an address, a folder instead of an address and a missing advisor file each get a clear message and exit code 2.
+- The line for copying a fix prompt fits your system: `pbcopy` on a Mac, `clip` on Windows.
+
 ## 0.6.7
 
 - **Says when a live Next.js app is behind three later critical fixes** (before 15.5.28, or 16.0.0 to 16.4.0). It appears only when a Next.js server answers and the page has an image that Next.js resizes, because two of the holes are in that feature. Whether they reach the app depends on its host, so the finding is low. It never appears beside the December 2025 finding, because one update closes both.

@@ -56,7 +56,7 @@ Only what Greenlit confirmed moves the grade. What it couldn't see is said out l
 ```bash
 npx greenlitlab <url>                 # grade an app
 npx greenlitlab <url> --mine          # your own app: database checks too
-npx greenlitlab <url> --prompt 1      # print fix prompt 1 only (pipe it to pbcopy)
+npx greenlitlab <url> --prompt 1      # print fix prompt 1 only (add | pbcopy on a Mac, | clip on Windows)
 npx greenlitlab <url> --prompt all    # every fix in one prompt, worst first
 npx greenlitlab <url> --json          # the full result
 npx greenlitlab <url> --fail-on high  # exit 1 if anything this serious is found, for CI
@@ -66,7 +66,7 @@ npx greenlitlab scan . --fail-on high # for CI: see the exit codes below
 npx greenlitlab advisor results.json  # Supabase's Security Advisor, in plain words
 ```
 
-With `--fail-on <level>`, `scan` exits with 1 when it finds anything at that level or above, and with 3 when it couldn't check everything (a file that matters couldn't be read, or too many files). A 3 is never a pass. Otherwise it exits with 0.
+With `--fail-on <level>`, `scan` exits with 1 when it finds anything at that level or above, and with 3 when it couldn't check everything (a file that matters couldn't be read, or too many files). A 3 is never a pass. Otherwise it exits with 0. `npx greenlitlab <url> --fail-on <level>` does the same: 1 when it finds anything at that level or above, 3 when the app couldn't be reached or its code couldn't be read. A typing mistake, such as a folder instead of an address, is a 2.
 
 `scan` reads migrations statement by statement, in order. It also reads the statements inside a `DO $$ … $$` block, which can add a finding but never remove one, because they may be guarded, rolled back or never reached: a fix written that way still shows, so write fixes as plain statements or check the live database. SQL built as text for `EXECUTE` isn't read, so a policy created, dropped or changed that way doesn't count. Rules changed in the Supabase dashboard never show up in files: check the live app with `--mine`.
 
@@ -79,7 +79,7 @@ The last result for each app is kept in `~/.greenlit/sites/` (grade, finding ids
 Add Greenlit as an MCP server:
 
 ```json
-{ "mcpServers": { "greenlit": { "command": "npx", "args": ["-y", "greenlitlab@0.6.7", "mcp"] } } }
+{ "mcpServers": { "greenlit": { "command": "npx", "args": ["-y", "greenlitlab@0.6.8", "mcp"] } } }
 ```
 
 Then ask your agent to check the app it just deployed and apply the fixes. The `greenlit_check` tool returns the grade, every finding and its fix prompt.
