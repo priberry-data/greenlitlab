@@ -52,3 +52,14 @@ test("a note about what couldn't be checked is never listed as new or fixed", as
   assert.deepEqual(compare(without, r).new, []);
   assert.deepEqual(compare({ ...without, findings: r.findings }, { ...r, findings: without.findings }).fixed, []);
 });
+
+test("the website refuses your own computer's addresses, and says why", async () => {
+  const { publicTarget } = await import("../web/guard.js");
+  for (const u of ["localhost:3000", "http://localhost", "localhost.", "app.localhost:8080", "http://127.0.0.1:5173/x", "http://127.1", "http://0.0.0.0:3000", "http://10.0.0.5", "http://192.168.1.4:3000", "http://172.20.0.2", "http://[::1]:3000", "http://mac.local:3000"]) {
+    const t = publicTarget(u);
+    assert.equal(t.url, undefined, u);
+    assert.match(t.error, /your own computer or network/, u);
+  }
+  for (const u of ["http://8.8.8.8", "myapp.lovable.app:8443", "172.15.0.1", "http://[fd00::1]"]) assert.ok(publicTarget(u).error && !/own computer/.test(publicTarget(u).error), u);
+  assert.equal(publicTarget("localhost.example.dev").url, "https://localhost.example.dev/");
+});

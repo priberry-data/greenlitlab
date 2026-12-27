@@ -11,6 +11,9 @@ export function publicTarget(input) {
   }
   if (!/^https?:$/.test(u.protocol)) return { error: "Only http and https addresses can be checked." };
   if (u.username || u.password) return { error: "Leave the user name and password out of the address." };
+  // A builder's own dev server: say why it can't work from here, and what does.
+  if (/^(localhost|.+\.localhost|.+\.local|127\.[\d.]+|0\.0\.0\.0|10\.[\d.]+|192\.168\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+|\[::1\])\.?$/i.test(u.hostname))
+    return { error: "That address works only on your own computer or network. Publish your app and paste its public address, or run npx greenlitlab scan in your project folder." };
   if (u.port && !["80", "443"].includes(u.port)) return { error: "Only sites on the standard ports can be checked." };
   // A trailing dot ("localhost.", "admin.priberry.com.") names the same host, so it must not slip past the rules below.
   const h = u.hostname.toLowerCase().replace(/\.+$/, "");
