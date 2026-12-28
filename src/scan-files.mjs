@@ -517,7 +517,19 @@ const COMPARES_SECRET = {
 // no file grants it to anon.
 const NEW_DEFAULT = 20260530;
 const madeUnderNewDefault = (where) => Number(String(where).match(/(?:^|\/)(20\d{6})\d{6}[-_][^/]*$/)?.[1] || 0) >= NEW_DEFAULT;
-const MAY_BE_CLOSED = " (On newer Supabase defaults, visitors can't use a new table until a grant lets them, and no file here grants this one to anon. So it may be closed on your live app: check with npx greenlitlab <your app> --mine.)";
+const MAY_BE_CLOSED = " (On newer Supabase defaults, nobody can use a new table through the app until a grant lets them, and Greenlit saw no such grant for this one. So it may be closed on your live app: check with npx greenlitlab <your app> --mine.)";
+// Every grant that could let visitors or signed-in users at a table, however it is written: several tables at once, a
+// whole schema, default privileges, inside a DO block or built at run time. When in doubt it counts, and the note stays away.
+function visitorGrants(sql) {
+  const out = [];
+  if (!/\bgrant\b/i.test(sql)) return out;
+  for (const part of sql.split(";")) {
+    if (!/\bgrant\b/i.test(part)) continue;
+    const to = part.toLowerCase().lastIndexOf("to ");
+    if (to < 0 || /\b(?:anon|authenticated|public)\b|%|\|\||\$/i.test(part.slice(to))) out.push(part.toLowerCase());
+  }
+  return out;
+}
 const GRANT_NOTE = 'If a table then answers "permission denied for table", grant it only to the roles that need it, and never grant a private table to anon.';
 const NEVER = "Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those.";
 
@@ -782,7 +794,11 @@ function scanPass(input, opts, doPass) {
     if (!privs.has(t)) privs.set(t, { anon: { table: true, cols: new Set() }, authenticated: { table: true, cols: new Set() } });
     return privs.get(t);
   };
-  const mayBeClosed = (t) => (madeUnderNewDefault(created.get(t)?.where) && !privs.get(t)?.anon.granted ? MAY_BE_CLOSED : "");
+  const grantsSeen = [];
+  const mayBeClosed = (t) => {
+    if (!madeUnderNewDefault(created.get(t)?.where) || privs.get(t)?.anon.granted || privs.get(t)?.authenticated.granted) return "";
+    return grantsSeen.length >= 2000 || grantsSeen.some((g) => g.includes(t.toLowerCase()) || /\btables\b|%|\|\|/.test(g)) ? "" : MAY_BE_CLOSED;
+  };
   const buckets = new Map(); // bucket id -> { public, where }
   const views = new Map(); // view -> { where, invoker, auth, revoked }
   const functions = new FunctionAccess();
@@ -987,6 +1003,7 @@ function scanPass(input, opts, doPass) {
   function scanSql(name, text) {
     const code = noComments(text); // strings blanked: for structure
     const orig = sqlBlank(text, false); // comments blanked, strings kept: for names and conditions
+    if (grantsSeen.length < 2000) grantsSeen.push(...visitorGrants(orig).slice(0, 2000));
     const lineAt = linesOf(code);
     const at = (i) => `${name}:${lineAt(i)}`;
     const pkey = (schema, table, pol) => `${schemaOf(schema)}.${ident(table)}|${ident(pol)}`;
@@ -1368,7 +1385,7 @@ function scanPass(input, opts, doPass) {
     // A table of places or listings, or columns that are a business's own (support_email, venue_address), is usually
     // public on purpose: asked about, not blocked. People's details are blocked.
     const listing = LISTING_TABLE(rawTable) || o.contact.every(BUSINESS_COLUMN);
-    const lock = `replaces that policy so a user can read only their own row (auth.uid() = id, or the table's owner column). If the app must show other users' public fields, such as a display name or avatar, keep only those columns in a public view or table and lock "${table}" to its owner. A view must be created with security_invoker = true, and then it follows "${table}"'s locked rule, so if other users' names must still show, use a separate public table with only those columns, kept in step by a trigger, and grant select on it to the roles that read it`;
+    const lock = `replaces that policy so a user can read only their own row (auth.uid() = id, or the table's owner column). If the app must show other users' public fields, such as a display name or avatar, keep only those columns in a public view or table and lock "${table}" to its owner. A view must be created with security_invoker = true, and then it follows "${table}"'s locked rule, so if other users' names must still show, use a separate public table with only those columns, kept in step by a trigger, with Row Level Security on, one read-only policy, and select granted to the roles that read it`;
     add({
       id: `scan:open-profile:${table}`,
       severity: o.everyone && !listing ? "high" : "medium",
