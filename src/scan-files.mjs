@@ -517,7 +517,7 @@ const COMPARES_SECRET = {
 // no file grants it to anon.
 const NEW_DEFAULT = 20260530;
 const madeUnderNewDefault = (where) => Number(String(where).match(/(?:^|\/)(20\d{6})\d{6}[-_]/)?.[1] || 0) >= NEW_DEFAULT;
-const MAY_BE_CLOSED = " (On newer Supabase defaults, nobody can use a new table through the app until a grant lets them, and Greenlit saw no such grant for this one. So it may be closed on your live app: check with npx greenlitlab <your app> --mine.)";
+const MAY_BE_CLOSED = " (On newer Supabase defaults a new table stays closed until a grant opens it, and Greenlit saw no such grant for this one, so it may be closed today. Fix it anyway: the first grant would open every row.)";
 // Every grant that could let visitors or signed-in users at a table, however it is written: several tables at once, a
 // whole schema, default privileges, inside a DO block or built at run time. When in doubt it counts, and the note stays away.
 function visitorGrants(sql) {
