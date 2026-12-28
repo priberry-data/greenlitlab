@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css?v=0.4.5">
 <link rel="stylesheet" href="/guide.css?v=3">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How to check your Supabase RLS before launch", "description": "Row Level Security is the only thing between strangers and your Supabase data. Five checks, with the SQL to run, for tables, policies, views and storage.", "url": "https://greenlit.priberry.com/guides/supabase-rls/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/supabase-rls/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-25"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How to check your Supabase RLS before launch", "description": "Row Level Security is the only thing between strangers and your Supabase data. Five checks, with the SQL to run, for tables, policies, views and storage.", "url": "https://greenlit.priberry.com/guides/supabase-rls/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/supabase-rls/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-28"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -36,7 +36,7 @@
   <p class="eyebrow">Guide · Supabase</p>
   <h1>How to check your Supabase RLS before launch</h1>
   <p class="lede">If your app was built with Lovable, Bolt or another AI builder on Supabase, your database key is in your website's JavaScript. That is normal. It also means Row Level Security is the only thing deciding what a stranger can read. Here is how to check it in about ten minutes.</p>
-  <p class="meta">Updated 25 December 2026</p>
+  <p class="meta">Updated 28 December 2026</p>
 
   <h2>Why the key being public is fine, and RLS is not optional</h2>
   <p>Supabase gives your app a public key (the <code>anon</code> or <code>sb_publishable_</code> key). Anyone who opens your site can copy it from the browser and call your database directly, without your app's screens in the way. What they get back is decided by RLS policies on each table.</p>
@@ -50,7 +50,7 @@
 from pg_tables
 where schemaname = 'public'
 order by rowsecurity, tablename;</code></pre>
-  <p>Every row should say <code>true</code>. For each <code>false</code>, turn it on:</p>
+  <p>Every row should say <code>true</code>. For each <code>false</code>, first look at the policies the table already has (the query in step 2 lists them) and remove any that lets everyone in. They do nothing while RLS is off, and start working the moment it is on. Then turn it on:</p>
 <pre><code>alter table public.your_table enable row level security;</code></pre>
   <p>With RLS on and no policies, nobody can read the table through the API. That is the safe default. Then add back only what the app needs.</p>
 
@@ -60,7 +60,7 @@ order by rowsecurity, tablename;</code></pre>
 from pg_policies
 where schemaname = 'public'
 order by tablename;</code></pre>
-  <p>Look closely at any row where <code>qual</code> or <code>with_check</code> is just <code>true</code>. That policy lets everyone in its roles through. It is fine for data that really is public, like a list of products. It is not fine for profiles, messages, orders or anything with an email address in it.</p>
+  <p>Look closely at any row where <code>qual</code> or <code>with_check</code> is just <code>true</code>. That policy lets everyone in its roles through. It is fine for data that really is public, like a list of products. It is not fine for profiles, messages, orders or anything with an email address in it. Remove a policy like that with <code>drop policy "its name" on public.your_table;</code>. Adding a stricter policy beside it changes nothing: if any one policy lets a person in, they are in.</p>
   <p>A policy that limits people to their own rows looks like this:</p>
 <pre><code>create policy "Own rows only" on public.profiles
 for select to authenticated

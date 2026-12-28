@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css?v=0.4.5">
 <link rel="stylesheet" href="/guide.css?v=3">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Is my Lovable app safe to launch? A ten-point checklist", "description": "Ten checks for apps built with Lovable, Bolt, v0 or Replit before real users arrive: keys, database rules, sign-up, storage and payments. No code reading needed.", "url": "https://greenlit.priberry.com/guides/lovable-app-security/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/lovable-app-security/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-11-19"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Is my Lovable app safe to launch? A ten-point checklist", "description": "Ten checks for apps built with Lovable, Bolt, v0 or Replit before real users arrive: keys, database rules, sign-up, storage and payments. No code reading needed.", "url": "https://greenlit.priberry.com/guides/lovable-app-security/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/lovable-app-security/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-28"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -36,7 +36,7 @@
   <p class="eyebrow">Guide · Before launch</p>
   <h1>Vibe coding security checklist: is my Lovable app safe to launch?</h1>
   <p class="lede">AI builders like Lovable, Bolt, v0 and Replit get you from idea to live app in a weekend. They don't always get the safety parts right, and you may never have read the code. These ten checks cover what goes wrong most often, in the order that matters.</p>
-  <p class="meta">Updated 19 November 2026 · Want it as one prompt to paste into your builder? <a href="/guides/vibe-coding-security-prompt/">Use the security prompt</a>.</p>
+  <p class="meta">Updated 28 December 2026 · Want it as one prompt to paste into your builder? <a href="/guides/vibe-coding-security-prompt/">Use the security prompt</a>.</p>
 
   <h2>The three that can sink you</h2>
 
@@ -45,7 +45,7 @@
   <p>If you find one: <a href="/guides/leaked-api-key/">rotate it first, then move the call to a server</a>.</p>
 
   <h3>2. Every database table has rules</h3>
-  <p>On Supabase, Row Level Security decides what a stranger can read with your public key. A table without it is open to the whole internet. A rule that just says <code>true</code> is the same. Ask your builder: "Turn on Row Level Security for every table and make sure users can only read and change their own rows." Then <a href="/guides/supabase-rls/">check that it really did</a>.</p>
+  <p>On Supabase, Row Level Security decides what a stranger can read with your public key. A table without it is open to the whole internet. A rule that just says <code>true</code> is the same. Ask your builder: "List the rules each table already has and remove any that lets everyone in, unless the table is meant to be public. Then turn on Row Level Security for every table and make sure users can only read and change their own rows." Then <a href="/guides/supabase-rls/">check that it really did</a>.</p>
 
   <h3>3. Sign-up doesn't let just anyone in</h3>
   <p>If anyone can sign up without confirming their email, rules that say "signed-in users only" protect nothing. Email confirmation slows this down, but anyone can still sign up with a real inbox in seconds. Your rules must check whose data it is, not just whether someone is signed in.</p>
