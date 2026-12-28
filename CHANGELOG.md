@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.11
+
+Every fix was followed word for word on made-up apps. These left a hole open or broke the app, and are corrected:
+
+- **A leaked Supabase service_role key.** Making new keys doesn't stop the old one. The steps now say when it stops working, that
+  switching off the old-style keys switches off the old anon key too, and to put the new keys in first.
+- **Any other leaked key.** Make the new one, give it to the backend, then revoke the old one the same day. Before, the only key could be
+  revoked with nothing to replace it. Suggested names no longer start with `SUPABASE_`, which Supabase refuses.
+- **Emails and phone numbers that others can read.** Every open policy has to go, not just the one found. The copy of public names is filled
+  for existing users, and its trigger can write to it.
+- **Open sign-up.** Connect an email service before turning on confirmation: Supabase's own only delivers to your team.
+- **Login secrets, payment webhooks, scheduled jobs and `.env` files.** Set the new value everywhere first, or the app stops when the fix goes live.
+- **Functions meant for visitors** (a contact form, guest checkout, a public chat) get limits instead of a sign-in.
+- **Cookies.** Supabase's own `sb-` cookies are no longer reported: with HttpOnly on them, people are signed out.
+- Also: roles copied from sign-up details, Firebase keys that sign-in needs, and Stripe ids that don't exist in live mode.
+
 ## 0.6.10
 
 - **The fix for a table that strangers can read could leave it open.** When a check of your live app finds one, the reason is either that Row

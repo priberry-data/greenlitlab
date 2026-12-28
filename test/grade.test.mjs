@@ -66,7 +66,8 @@ test("site: every finding a person can fix has a paste-in prompt, and the key ne
     assert.ok(!f.prompt.includes("sk_\u006cive_"), "the leaked key is never repeated in the prompt");
   }
   const stripe = r.findings.find((f) => f.id === "secret:stripe");
-  assert.match(stripe.first, /Revoke/);
+  assert.match(stripe.first, /Make a new one and give it only to your backend.*Then revoke the old one straight away.*better than waiting/);
+  assert.match(stripe.prompt, /If visitors who aren't signed in need it.*limit how often/);
   assert.match(stripe.prompt, /STRIPE_SECRET_KEY/);
   const table = r.findings.find((f) => f.id === "supabase:table:profiles");
   assert.match(table.prompt, /Row Level Security for "profiles"/);

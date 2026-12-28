@@ -15,8 +15,9 @@ const SNAPSHOTS = JSON.parse(fs.readFileSync(new URL("./snapshots/scan-0.5.4.jso
 // Security, a view that skips it, open file storage roles in user_metadata and functions that skip the sign-in check, on purpose (test/policy-advice.test.mjs tests the new words). Its id, severity, place, title and reason must still be 0.5.4's.
 // 0.6.10 did the same for Firebase rules (the last tests in test/policy-advice.test.mjs) and functions with full rights
 // (test/function-access.test.mjs).
-const REWORDED = /^scan:(policy-true|no-rls|view-definer|public-bucket|storage-open|policy-user-metadata|verify-jwt|firebase-open|firebase-signed-in|definer-function):/;
-const sameAsBefore = (r) => JSON.parse(JSON.stringify(r), (k, v) => (v && typeof v === "object" && REWORDED.test(v.id ?? "") ? { ...v, fix: undefined, prompt: undefined } : v));
+// 0.6.11 did it for leaked keys, login secrets, .env files, payment webhooks and views on auth.users (test/fix-words.test.mjs), `first` included.
+const REWORDED = /^scan:(public-secret|key-in-code|service-role-literal|service-role-client|service-role-in-bundle|ai-in-browser|auth-secret-fallback|hardcoded-auth-secret|webhook|google-key|env-tracked|env-review|view-auth-users|matview-exposed|policy-true|no-rls|view-definer|public-bucket|storage-open|policy-user-metadata|verify-jwt|firebase-open|firebase-signed-in|definer-function):/;
+const sameAsBefore = (r) => JSON.parse(JSON.stringify(r), (k, v) => (v && typeof v === "object" && REWORDED.test(v.id ?? "") ? { ...v, fix: undefined, first: undefined, prompt: undefined } : v));
 let checks = 0;
 let snapshots = 0;
 process.on("exit", () => checks && process.stderr.write(`\nPARITY_CHECKS=${checks} SNAPSHOT_CHECKS=${snapshots}\n`));
