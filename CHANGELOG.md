@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.10
 
 - **The fix for a table that strangers can read could leave it open.** When a check of your live app finds one, the reason is either that Row
   Level Security is off or that a policy lets everyone in. The prompt said to turn Row Level Security on, add a policy and leave the
