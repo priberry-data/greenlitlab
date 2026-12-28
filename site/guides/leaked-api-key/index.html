@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css?v=0.4.5">
 <link rel="stylesheet" href="/guide.css?v=3">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "I leaked an API key in my frontend. What now?", "description": "Anyone can copy a secret key from your website's JavaScript. What to do in the next hour: rotate it, check for abuse, and move the call to a server.", "url": "https://greenlit.priberry.com/guides/leaked-api-key/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/leaked-api-key/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "I leaked an API key in my frontend. What now?", "description": "Anyone can copy a secret key from your website's JavaScript. What to do in the next hour: rotate it, check for abuse, and move the call to a server.", "url": "https://greenlit.priberry.com/guides/leaked-api-key/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/leaked-api-key/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-28"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -36,13 +36,14 @@
   <p class="eyebrow">Guide · Keys</p>
   <h1>I leaked an API key in my frontend. What now?</h1>
   <p class="lede">Everything in your website's JavaScript is public. If a secret key ended up there, anyone can open the browser's developer tools and copy it, and bots scan for exactly this. Here is what to do, in order.</p>
-  <p class="meta">Updated 18 November 2026</p>
+  <p class="meta">Updated 28 December 2026</p>
 
   <h2>1. Rotate the key first</h2>
   <p>Do this before anything else. Deleting the key from your code does not help: it has already been served to visitors, cached, and possibly copied. The only fix is to make the old key stop working.</p>
+  <p>Your own server may use the same key. If it does, that part of your app stops until you give it the new key. With a payment key or a database key, a short outage is better than leaving it open. So create the new key, put it on your server, and turn off the old one straight after.</p>
   <ul>
     <li><b>Stripe:</b> Developers → API keys → roll the secret key (<code>sk_live_…</code>) and set the old key to expire <b>now</b>, not later. Also roll any restricted key (<code>rk_live_…</code>) that leaked.</li>
-    <li><b>OpenAI, Anthropic, OpenRouter and other AI APIs:</b> open the API keys page, revoke the leaked key and create a new one.</li>
+    <li><b>OpenAI, Anthropic, OpenRouter and other AI APIs:</b> create a new key, put it on your server, then delete the leaked one. If you see use you don't recognise, delete the leaked key first.</li>
     <li><b>Supabase <code>service_role</code> / <code>sb_secret_</code>:</b> in Project Settings → API Keys, create a new secret key, switch your functions to it, then delete the old one. If your project still uses the older <code>service_role</code> key (a long string starting <code>eyJ</code>), create new publishable and secret keys, switch your app and functions to them, then disable the legacy keys on the same page.</li>
     <li><b>AWS:</b> deactivate the access key in IAM, then delete it.</li>
   </ul>
@@ -56,8 +57,9 @@
 
   <h2>3. Move the call to a server</h2>
   <p>A secret key belongs on a server your users can't see. The frontend asks your server, the server calls the API with the key. With Supabase, the usual place is an Edge Function:</p>
-<pre><code>supabase secrets set STRIPE_SECRET_KEY=sk_live_...</code></pre>
-  <p>Then read it inside the function with <code>Deno.env.get("STRIPE_SECRET_KEY")</code>, and call the function from your app. If you build with Lovable or Bolt, you can ask for exactly this: "Move every call that uses the Stripe secret key into a Supabase Edge Function, read the key from a secret, and remove it from the client."</p>
+<pre><code>supabase secrets set STRIPE_SECRET_KEY=sk_live_your_new_key</code></pre>
+  <p>Then read it inside the function with <code>Deno.env.get("STRIPE_SECRET_KEY")</code>, and call the function from your app. If you build with Lovable or Bolt, you can ask for exactly this: "Move every call that uses the Stripe secret key into a Supabase Edge Function, read the key from a secret, and remove it from the client. Inside the function, check who is signed in before using the key, work out prices on the server, and never let the caller choose what the function does with the key."</p>
+  <p>That check matters as much as the move. A function that uses your key for anyone who calls it is the same problem at a new address. If visitors use it without signing in, as in a guest checkout, let it do only that one job and limit how often it can be called. For AI calls, <a href="/guides/ai-bill-spike/">limit each person too</a>.</p>
   <div class="note"><p>Watch the names of your environment variables. Anything starting with <code>VITE_</code>, <code>NEXT_PUBLIC_</code>, <code>EXPO_PUBLIC_</code>, <code>REACT_APP_</code> or <code>PUBLIC_</code> is put into the browser bundle on purpose. A secret key must never have one of those prefixes.</p></div>
 
   <h2>4. Clean up the rest</h2>
