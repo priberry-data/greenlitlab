@@ -91,7 +91,6 @@ test("scanFiles: the package entry exports it, from a module that imports no fs,
   const entry = await import(url(file));
   assert.equal(typeof entry.scanFiles, "function");
   const imports = [...fs.readFileSync(file, "utf8").matchAll(/^import\b[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1]).sort();
-  assert.deepEqual(imports, ["./key-steps.mjs", "node:crypto", "node:path"]);
-  assert.doesNotMatch(fs.readFileSync(path.join(HERE, "..", "src", "key-steps.mjs"), "utf8"), /\bimport\b|\brequire\b/, "one constant, nothing else");
+  assert.deepEqual(imports, ["node:crypto", "node:path"]);
   assert.equal((await import("../src/scan.mjs")).scanFiles, entry.scanFiles, "scan.mjs re-exports the same function");
 });

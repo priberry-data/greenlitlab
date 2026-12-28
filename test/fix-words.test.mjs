@@ -2,13 +2,14 @@
 // left the hole open or broke the app.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scanFiles } from "../src/scan-files.mjs";
-import { SERVICE_ROLE_STEPS } from "../src/key-steps.mjs";
+import { scanFiles, SERVICE_ROLE_STEPS } from "../src/scan-files.mjs";
+import { SERVICE_ROLE_STEPS as FROM_GRADE } from "../src/grade.mjs";
 
 const scan = (files) => scanFiles(new Map(Object.entries(files))).findings;
 const one = (files, id) => { const f = scan(files).find((x) => x.id.startsWith(id)); assert.ok(f, `${id} is found`); return f; };
 
 test("a service_role key: the new keys go in before the old ones are switched off, which takes the anon key too", () => {
+  assert.equal(FROM_GRADE, SERVICE_ROLE_STEPS);
   assert.match(SERVICE_ROLE_STEPS, /1\) create a new secret key and a publishable key; 2\).*publish; 3\).*4\) switch off the old key.*turns off the old anon key too.*5\) for an old-style key.*Rotate keys, wait 1 hour 15 minutes.*revoke the old secret.*works until these steps are done.*do steps 4 and 5 at once/);
 });
 

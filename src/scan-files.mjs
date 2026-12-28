@@ -6,7 +6,12 @@
 // never by its value. src/scan.mjs reads a folder on this computer into the same Map (readFolder) for the command line.
 import path from "node:path";
 import crypto from "node:crypto";
-import { SERVICE_ROLE_STEPS } from "./key-steps.mjs";
+
+// What to do by hand when a Supabase key that skips every rule has got out. Making a new key doesn't stop the old one.
+// grade.mjs holds the same words, because this file is copied on its own into other tools and must import nothing of ours
+// (test/fix-words.test.mjs keeps the two equal).
+export const SERVICE_ROLE_STEPS =
+  "In Supabase → Project Settings → API Keys, today: 1) create a new secret key and a publishable key; 2) put the secret key in your server code and the publishable key in the app, and publish; 3) check that the app works; 4) switch off the old key. For an old-style key (it starts with eyJ) that means disabling the legacy keys, which turns off the old anon key too, so do steps 2 and 3 first; 5) for an old-style key, also open the JWT signing keys page: Migrate JWT secret, then Rotate keys, wait 1 hour 15 minutes so nobody is signed out, then revoke the old secret under Previously used, because anything that still trusts that secret can accept the leaked key. The leaked key works until these steps are done. If someone is using it now, do steps 4 and 5 at once, without the wait: your app is then down until step 2 is done, and everyone has to sign in again.";
 
 // Build output, dependencies and agents' working copies. Test folders are skipped too (their made-up secrets and
 // tables aren't the app's), except a "test" folder inside a route tree, which is a real page.

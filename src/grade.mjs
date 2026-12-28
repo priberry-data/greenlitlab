@@ -10,7 +10,6 @@
 // the app is yours.
 // No Node-only imports here: the same code runs in the CLI and in the web check on Cloudflare.
 import { SEVERITY } from "./severity.mjs";
-import { SERVICE_ROLE_STEPS } from "./key-steps.mjs";
 import { appRouterVersion, isAffected, hasNextServer, hasNewerHole } from "./next-version.mjs";
 
 // [pattern, id, what it is, what a stranger can do with it, where to revoke it]
@@ -284,6 +283,9 @@ const DEAD_PAGE = /<title[^>]*>[^<]*(?:(?:website|site|page|project|app|applicat
 // --- fix prompts ---------------------------------------------------------------------------------
 // Written for someone who can't read the code: what to do by hand first (revoking a key is something
 // no AI builder can do for you), then one prompt to paste into the builder's chat.
+// The same words as scan-files.mjs; this file also runs on our site, so it doesn't import the scanner.
+export const SERVICE_ROLE_STEPS =
+  "In Supabase → Project Settings → API Keys, today: 1) create a new secret key and a publishable key; 2) put the secret key in your server code and the publishable key in the app, and publish; 3) check that the app works; 4) switch off the old key. For an old-style key (it starts with eyJ) that means disabling the legacy keys, which turns off the old anon key too, so do steps 2 and 3 first; 5) for an old-style key, also open the JWT signing keys page: Migrate JWT secret, then Rotate keys, wait 1 hour 15 minutes so nobody is signed out, then revoke the old secret under Previously used, because anything that still trusts that secret can accept the leaked key. The leaked key works until these steps are done. If someone is using it now, do steps 4 and 5 at once, without the wait: your app is then down until step 2 is done, and everyone has to sign in again.";
 const P = {
   secret: (label, revoke, env) => ({
     first: `Replace the leaked key today, because it is already public. Make a new one and give it only to your backend (in Supabase: Edge Functions → Secrets, named ${env}). Then revoke the old one straight away: ${revoke}. Whatever still uses the old one, your server included, stops until the change below is published. For a key anyone can copy, that is better than waiting.`,
