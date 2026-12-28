@@ -292,15 +292,44 @@ const P = {
     first: "Rotate the key, because it is already public: Supabase → Project Settings → API → generate new keys (or reset the JWT secret), then update the apps and functions that use them.",
     prompt: "My app has the Supabase service_role key in its frontend code. That key skips every security rule. Remove it from every frontend file; the browser must only ever use the anon (publishable) key. Anything that really needs admin access goes into a Supabase Edge Function that reads SUPABASE_SERVICE_ROLE_KEY from its environment and checks the signed-in user before acting. Then make sure Row Level Security is on for every table, with policies so users reach only their own rows. List what you changed.",
   }),
-  rls: (table, personal) => ({
-    first: null,
-    prompt: personal
-      ? `In my Supabase database, anyone on the internet can read the table "${table}" using the public anon key. Turn on Row Level Security for "${table}" and add policies so a signed-in user can read and change only their own rows: compare auth.uid() with the column that stores the owner's user id (if there is no such column, add user_id uuid references auth.users default auth.uid(), and fill it for existing rows). If some rows really must be public, add a separate read-only policy for just those rows and tell me which. Do not turn off any existing policy. Show me the SQL you ran.`
-      : `In my Supabase database, anyone on the internet can read the table "${table}" using the public anon key. First tell me in one sentence whether this app needs strangers to read "${table}" (a public product list or blog does; anything about specific users doesn't). If it should be public: turn on Row Level Security, add a policy that lets everyone read it, and allow insert, update and delete only for signed-in admins or the row's owner, so strangers can look but never change it. If it shouldn't be public: turn on Row Level Security and let a signed-in user reach only their own rows (auth.uid() = user_id). Do not turn off any existing policy. Show me the SQL you ran.`,
-    sql: personal
-      ? `alter table public."${table}" enable row level security;\ncreate policy "own rows" on public."${table}" for all using (auth.uid() = user_id) with check (auth.uid() = user_id);`
-      : `alter table public."${table}" enable row level security;\ncreate policy "anyone can read" on public."${table}" for select using (true);`,
-  }),
+  // A stranger can read a name for one of three reasons, and from outside they look the same: Row Level Security is off, a
+  // policy lets everyone in, or it is a view, which has no policies of its own. Policies add up, so a new one closes nothing
+  // while an old open one stays: list them first.
+  rls: (table, personal) => {
+    const id = `public."${String(table).replaceAll('"', '""')}"`;
+    const name = String(table).replaceAll("'", "''");
+    const step1 = `-- Step 1, on its own: list the policies it has. Drop each one that lets in more people than it should
+-- (drop policy "its name" on the table), or it stays open after step 2. Keep any marked RESTRICTIVE: they only tighten access.
+select policyname, permissive, cmd, roles, qual, with_check from pg_policies where schemaname = 'public' and tablename = '${name}';
+
+-- Step 2. If you see an error, nothing in this step was changed. An error that says it is not a table means it is a view:
+-- a view has no policies, so recreate it with (security_invoker = true), or revoke select on it from anon and authenticated.
+alter table ${id} enable row level security;`;
+    const start = `In my Supabase database, anyone on the internet can read "${table}" using the public anon key.`;
+    const list = `Before you change anything, list the screens and forms that read or write "${table}", including sign-up and admin, and keep them working. Check whether it is a table or a view. If it is a view, it has no policies of its own: recreate it with (security_invoker = true) so its tables' policies apply, or take select on it away from anon and authenticated. If it is a table, list every policy it already has and show me the list, because a new policy closes nothing while an old open one stays.`;
+    const drop = `drop or rewrite each policy that lets strangers, or every signed-in user, reach rows that aren't theirs. Keep those limited to the row's owner or an admin, and any marked restrictive, which only tighten access`;
+    const end = `Look for views that read from "${table}" too, because an ordinary view skips its policies. Never turn Row Level Security off. Don't let users set their own role, plan, credits, balance or payments, when they add a row or change one: only the server should write those. When you're done, check what "${table}" returns without signing in, and signed in as a second test user, tell me both, and show me the SQL you ran.`;
+    return {
+      first: null,
+      prompt: personal
+        ? `${start} ${list} Then ${drop}. Turn on Row Level Security for "${table}" if it is off, and add policies so a signed-in user can read and change only their own rows: compare auth.uid() with the column that stores the owner's user id (if there is no such column, add user_id uuid references auth.users default auth.uid(), and fill it for existing rows). If a form adds rows without signing in, make sure one policy allows only adding them, and that the form doesn't read the new row back. If some rows really must be public, add a separate read-only policy for just those rows and tell me which. ${end}`
+        : `${start} First tell me in one sentence whether this app needs strangers to read "${table}" (a public product list or blog does; anything about specific users doesn't). ${list} If it should be public: turn on Row Level Security for "${table}" if it is off, keep one policy that lets everyone read it, and drop or rewrite each one that lets anyone but a signed-in admin or the row's owner insert, update or delete, so strangers can look but never change it. If it shouldn't be public: ${drop}, turn on Row Level Security if it is off, and let a signed-in user reach only their own rows (auth.uid() = the owner column). ${end}`,
+      sql: personal
+        ? `${step1}
+-- This stops with an error, and changes nothing, while a policy still lets everyone read the table.
+do $$ begin if exists (select from pg_policies where schemaname = 'public' and tablename = '${name}' and permissive = 'PERMISSIVE'
+  and cmd in ('SELECT', 'ALL') and qual = 'true' and roles && '{public,anon,authenticated}') then
+  raise exception 'A policy still lets everyone read this table. Do step 1 first.'; end if; end $$;
+-- Change user_id to the column that holds the owner's id.
+create policy "Read own rows" on ${id} for select to authenticated using ((select auth.uid()) = user_id);
+-- Leave the next line out if the table holds a role, plan, credits, balance or payments: only your server should add those.
+create policy "Add own rows" on ${id} for insert to authenticated with check ((select auth.uid()) = user_id);
+-- Nobody can edit or delete rows yet, except your server. Add policies for that only if the app needs them.`
+        : `${step1}
+-- Only if everyone should be able to read it, and it has no such policy yet:
+create policy "Anyone can read" on ${id} for select using (true);`,
+    };
+  },
   rtdb: () => ({
     first: null,
     prompt: 'Anyone on the internet can read my Firebase Realtime Database. Rewrite the database rules so nothing is readable or writable without signing in, and each user can only reach their own data, for example under /users/$uid with ".read": "auth.uid === $uid" and ".write": "auth.uid === $uid". Keep public only what truly must be public, and tell me which paths those are. Show me the final rules.',
@@ -877,9 +906,9 @@ export async function dbScan(plan, { fetcher = fetch, maxBytes = 8 * 1024 * 1024
       const level = personal ? "critical" : sensitive.includes("email") ? "high" : "medium";
       const count = rows ? `${rows.toLocaleString("en-US")} row${rows > 1 ? "s" : ""}` : "rows";
       const why = personal
-        ? "The anon key is public (it ships in your app), so a table without Row Level Security is readable by everyone. This is how most vibe-coded apps have leaked data."
+        ? "The anon key is public (it ships in your app), so a table is readable by everyone when Row Level Security is off, or when one of its policies lets everyone in. This is how most vibe-coded apps have leaked data."
         : "The anon key is public (it ships in your app). If this table is meant to be public, like a product list, reading it is fine, but make sure strangers can't change it. If it isn't, it's leaking.";
-      add({ id: `supabase:table:${table}`, severity: level, where: `Supabase table "${table}"`, title: `Anyone on the internet can read ${count} of "${table}"${sensitive.length ? `, including ${sensitive.slice(0, 4).join(", ")}` : ""}`, why, fix: `In Supabase, open Table Editor → ${table} → turn on RLS, then add a policy so people read only their own rows (for example: auth.uid() = user_id).`, ...P.rls(table, personal) });
+      add({ id: `supabase:table:${table}`, severity: level, where: `Supabase table "${table}"`, title: `Anyone on the internet can read ${count} of "${table}"${sensitive.length ? `, including ${sensitive.slice(0, 4).join(", ")}` : ""}`, why, fix: personal ? `In Supabase, open Table Editor → ${table}. Turn on RLS if it is off, remove each policy that lets everyone read, then add one so people read only their own rows (for example: auth.uid() = user_id).` : `If everyone should be able to read it, keep one read-only policy and make sure strangers can't change it. If not, open Table Editor → ${table} in Supabase, turn on RLS if it is off, remove each policy that lets everyone read, then add one so people read only their own rows (for example: auth.uid() = user_id).`, ...P.rls(table, personal) });
     }
     s.step = 3;
     s.i = 0;

@@ -71,6 +71,14 @@ test("site: every finding a person can fix has a paste-in prompt, and the key ne
   const table = r.findings.find((f) => f.id === "supabase:table:profiles");
   assert.match(table.prompt, /Row Level Security for "profiles"/);
   assert.match(table.sql, /enable row level security/);
+  // A new policy closes nothing while an old open one stays, so both the prompt and the SQL list the policies first.
+  assert.match(table.prompt, /list every policy it already has and show me the list/);
+  assert.doesNotMatch(table.prompt, /Do not turn off any existing policy/);
+  assert.ok(table.sql.indexOf("from pg_policies") < table.sql.indexOf("enable row level security"));
+  assert.match(table.prompt, /If it is a view, it has no policies of its own: recreate it with \(security_invoker = true\)/);
+  assert.match(table.prompt, /make sure one policy allows only adding them/);
+  assert.match(table.fix, /remove each policy that lets everyone read/);
+  assert.match(table.sql, /for select to authenticated using \(\(select auth\.uid\(\)\) = user_id\)/);
   assert.equal(r.pasteInto, "your AI app builder or coding agent");
 });
 

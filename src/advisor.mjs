@@ -59,7 +59,7 @@ export function fromAdvisor(input) {
     const severity = k ? k[0] : speed ? "low" : BY_LEVEL[l.level] || "low";
     const title = k ? k[1](t) : `${l.title || l.name}${t !== "your database" ? `: ${t}` : ""}`;
     const why = `${k ? k[2] : l.description || "Reported by Supabase's advisor."}${l.detail ? ` Supabase says: ${clean(l.detail)}` : ""}`;
-    const prompt = `Supabase's ${speed ? "Performance" : "Security"} Advisor reports "${l.title || l.name}" for ${t}. ${l.detail ? `${clean(l.detail)} ` : ""}Fix it${l.remediation ? ` following ${l.remediation}` : ""}. Don't loosen or remove any existing policy, keep each user limited to their own rows, and show me the SQL you ran. If fixing it could break a feature of the app, tell me which before you change anything.`;
+    const prompt = `Supabase's ${speed ? "Performance" : "Security"} Advisor reports "${l.title || l.name}" for ${t}. ${l.detail ? `${clean(l.detail)} ` : ""}Fix it${l.remediation ? ` following ${l.remediation}` : ""}. Don't loosen any existing policy, remove one only if it lets in more people than it should, keep each user limited to their own rows, and show me the SQL you ran. If fixing it could break a feature of the app, tell me which before you change anything.`;
     findings.push({ id, severity, where: speed ? "Supabase Performance Advisor" : "Supabase Security Advisor", title, why, fix: l.remediation || "See Supabase → Advisors.", first: null, prompt });
   }
   if (lints.length && skipped === lints.length) throw new Error("none of those items look like advisor results (each should have a name or a title)");

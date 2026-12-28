@@ -31,7 +31,7 @@ test("a rule that only adds rows: a contact form keeps working", () => {
 test("a table without Row Level Security: owner rules, but never for the user's own role or balance", () => {
   const f = scanFiles(new Map([["supabase/migrations/1_a.sql", "create table public.roles (user_id uuid, role text);"]])).findings.find((x) => x.id === "scan:no-rls:roles");
   assert.match(f.prompt, /auth\.uid\(\) = the owner column.*Don't let users change a row that holds their own role/s);
-  assert.match(f.fix, /enable row level security; plus a policy for the owner\.$/);
+  assert.match(f.fix, /enable row level security; plus a policy for the owner\. Drop any old policy that lets everyone in\.$/);
 });
 
 test("a view that skips Row Level Security: ask who reads it before changing it", () => {

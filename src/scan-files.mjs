@@ -530,8 +530,9 @@ function visitorGrants(sql) {
   }
   return out;
 }
+const OLD_RULES = 'First list the policies the table already has: they start working once Row Level Security is on, so drop each one that lets in more people than it should. Keep any marked RESTRICTIVE: they only tighten access.';
 const GRANT_NOTE = 'If a table then answers "permission denied for table", grant it only to the roles that need it, and never grant a private table to anon.';
-const NEVER = "Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those.";
+const NEVER = "Don't let users change a row that holds their own role, plan, credits, balance or payments, or add one that sets them: only the server should write those.";
 
 // Code that runs in the visitor's browser, judged by where it lives and what it says about itself.
 function clientSide(name, text, project) {
@@ -1281,7 +1282,7 @@ function scanPass(input, opts, doPass) {
       if (protectedTables.has(rawTable) || !usesSupabase) continue;
       const maybe = dynamic.has(rawTable) || conditionalRls.has(rawTable);
       const table = shown(rawTable);
-      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${conditionalRls.has(rawTable) ? " (A migration switches it on only under a condition, so check the live database.)" : maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)${mayBeClosed(rawTable)}`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. ${GRANT_NOTE} ${NEVER} Show me the SQL.` });
+      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${conditionalRls.has(rawTable) ? " (A migration switches it on only under a condition, so check the live database.)" : maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)${mayBeClosed(rawTable)}`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner. Drop any old policy that lets everyone in.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. ${OLD_RULES} ${GRANT_NOTE} ${NEVER} Show me the SQL.` });
     }
 
   const openProfiles = new Map(); // table -> { everyone, where, contact, signedInCheck }
