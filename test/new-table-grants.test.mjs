@@ -43,3 +43,7 @@ test("the prompts say how to answer \"permission denied\" without opening a priv
 test("a file with no date says nothing about defaults", () => {
   assert.doesNotMatch(get(scan("", T, "schema.sql"), "scan:no-rls:").why, NOTE);
 });
+
+test("the prompt for an unlocked table looks at its old policies first", () => {
+  assert.match(get(scan("20260101", T), "scan:no-rls:").prompt, /First list the policies the table already has: .* drop each one that lets in more people than it should/);
+});
