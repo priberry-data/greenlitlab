@@ -344,7 +344,7 @@ create policy "Anyone can read" on ${id} for select using (true);`,
   }),
   storage: (bucket) => ({
     first: null,
-    prompt: `In my Supabase project, anyone on the internet can list the files in the storage bucket "${bucket}". Change the storage policies so files in "${bucket}" can only be listed and read by the user who uploaded them (for example, store files under a folder named after auth.uid() and check (storage.foldername(name))[1] = auth.uid()::text). If some files must be public, keep them in a separate public bucket and tell me which. Show me the SQL.`,
+    prompt: `In my Supabase project, anyone on the internet can list the files in the storage bucket "${bucket}". Drop each storage.objects policy that lets everyone, or every signed-in user, reach them (while one is there, a new one closes nothing), and add policies so files in "${bucket}" can only be listed and read by the user who uploaded them (for example, store files under a folder named after auth.uid() and check (storage.foldername(name))[1] = auth.uid()::text). If some files must be public, keep them in a separate public bucket and tell me which. Show me the SQL.`,
   }),
   envFile: (path) => ({
     first: `Assume every key in ${path} is public: revoke and replace each one in the dashboard of the service it belongs to.`,
