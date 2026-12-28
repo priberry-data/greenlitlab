@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.9
+
+- **The README names Rolelock 0.1.5.** It named 0.1.3. Rolelock 0.1.3 could say CLEAR on a project where Lovable's older migration files had not been read.
+- Greenlit itself is unchanged.
+
 ## 0.6.8
 
 - **`--mine` no longer says "database checked" when it found no database.** If the code your app sends to visitors names no Supabase or
