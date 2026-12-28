@@ -56,11 +56,11 @@ order by 1;</code></pre>
 
   <h2>3. Choose the right lock for each table</h2>
   <p><b>First, look for rules the table already has.</b> With the lock off, they did nothing. Turn it on and they start to work, and one old rule that lets everyone in is enough to keep the table open:</p>
-<pre id="p8"><code>select policyname, cmd, roles, qual, with_check
+<pre id="p8"><code>select policyname, permissive, cmd, roles, qual, with_check
 from pg_policies
 where schemaname = 'public' and tablename = 'your_table';</code></pre>
   <button class="copy" type="button" data-copy-target="p8">Copy the SQL</button>
-  <p>Remove each one that doesn't fit, with <code>drop policy "its name" on public.your_table;</code>.</p>
+  <p>Remove each one that doesn't fit, with <code>drop policy "its name" on public.your_table;</code>. Keep any marked <code>RESTRICTIVE</code>: they only tighten access.</p>
   <p>Then ask who should see what is in the table, and use the block that fits, with your own table name.</p>
   <h3>Only your server uses it</h3>
   <p>For example logs, settings, payment records or an old backup copy. Turn the lock on and add no rules:</p>

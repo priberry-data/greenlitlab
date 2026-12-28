@@ -56,11 +56,11 @@ order by rowsecurity, tablename;</code></pre>
 
   <h2>2. Do the policies actually check who is asking?</h2>
   <p>List every policy:</p>
-<pre><code>select tablename, policyname, cmd, roles, qual, with_check
+<pre><code>select tablename, policyname, permissive, cmd, roles, qual, with_check
 from pg_policies
 where schemaname = 'public'
 order by tablename;</code></pre>
-  <p>Look closely at any row where <code>qual</code> or <code>with_check</code> is just <code>true</code>. That policy lets everyone in its roles through. It is fine for data that really is public, like a list of products. It is not fine for profiles, messages, orders or anything with an email address in it. Remove a policy like that with <code>drop policy "its name" on public.your_table;</code>. Adding a stricter policy beside it changes nothing: if any one policy lets a person in, they are in.</p>
+  <p>Look closely at any row where <code>qual</code> or <code>with_check</code> is just <code>true</code>. That policy lets everyone in its roles through. It is fine for data that really is public, like a list of products. It is not fine for profiles, messages, orders or anything with an email address in it. Remove a policy like that with <code>drop policy "its name" on public.your_table;</code>. Adding a stricter policy beside it changes nothing: if any one ordinary policy lets a person in, they are in. (Policies marked <code>RESTRICTIVE</code> are different: they only tighten access, so keep those.)</p>
   <p>A policy that limits people to their own rows looks like this:</p>
 <pre><code>create policy "Own rows only" on public.profiles
 for select to authenticated

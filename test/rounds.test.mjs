@@ -156,3 +156,23 @@ test("owner web: the database check is off unless OWNER_DB is on", async () => {
   assert.match(data.error, /--mine/);
   assert.ok(!data.key && !data.tag, "no tag is handed out while it's off");
 });
+
+test("a live table's SQL: a hostile name can't break out, and a table that may be public gets different steps", async () => {
+  const evil = `x"; drop table boxes;--\n'; drop table boxes;--`;
+  const { fetcher } = fakeApp();
+  const wrapped = async (url, opts) => {
+    if (url === `${SB}/rest/v1/`) return { status: 200, headers: new Headers(), text: async () => JSON.stringify({ paths: { [`/${evil}`]: {} } }) };
+    if (url.startsWith(`${SB}/rest/v1/${encodeURIComponent(evil)}?select=`)) return { status: /select=\*$/.test(url) ? 206 : 400, headers: new Headers({ "content-range": "0-0/3" }), text: async () => "" };
+    return fetcher(url, opts);
+  };
+  const f = (await siteScan(HOST, { fetcher: wrapped, mine: true })).findings.find((x) => x.id === `supabase:table:${evil}`);
+  // Taking out the two correctly quoted forms must leave no trace of the name, not even in a comment.
+  const rest = f.sql.replaceAll(`"${evil.replaceAll('"', '""')}"`, "").replaceAll(`'${evil.replaceAll("'", "''")}'`, "");
+  assert.doesNotMatch(rest, /drop table/);
+  assert.match(f.sql, /Only if everyone should be able to read it/);
+  assert.match(f.fix, /^If everyone should be able to read it, keep one read-only policy/);
+  assert.match(f.prompt, /First tell me in one sentence whether this app needs strangers to read/);
+  // For a personal table, pasting both steps at once must stop while an open policy is still there.
+  const own = (await siteScan(HOST, { fetcher, mine: true })).findings.find((x) => x.id === "supabase:table:profiles");
+  assert.match(own.sql, /raise exception 'A policy still lets everyone read this table\. Do step 1 first\.'/);
+});
