@@ -69,7 +69,8 @@ grant execute on function public.your_function(uuid) to service_role;
 
 -- or: signed-in users may call it, visitors may not
 revoke execute on function public.your_function(uuid) from public, anon;
-grant execute on function public.your_function(uuid) to authenticated;</code></pre>
+grant execute on function public.your_function(uuid) to authenticated, service_role;</code></pre>
+  <p>Both blocks name <code>service_role</code>, so your own server keeps the function. On newer Supabase projects the server may reach a function only through the permission everybody has, and lose it with the revoke.</p>
   <p>Before you close one, check that nothing needs it: a function used inside a Row Level Security rule must stay callable by whoever the rule applies to. If it isn't, they get an error instead of the page. In <a href="https://priberry.com/research/fix-advice/">a test on 97 real apps</a>, closing such functions without this step made tables unreadable for visitors in 13 of them. Limit the rule to signed-in users first, as <a href="/guides/supabase-rls/">the access rules guide</a> shows, and look at your app once without signing in. Then run the query at the top again.</p>
 
   <h2>Three ways it opens again</h2>
@@ -80,7 +81,7 @@ grant execute on function public.your_function(uuid) to authenticated;</code></p
   </ul>
 
   <h2>Closed for later functions too</h2>
-  <p>To make new functions start closed, change both defaults once. This affects only functions created afterwards by the same database role, and each one you do want to open then needs its own <code>grant</code>.</p>
+  <p>To make new functions start closed, change both defaults once. This affects only functions created afterwards by the same database role, and each one you do want to open then needs its own <code>grant</code>. That includes <code>service_role</code> for the ones your server calls.</p>
 <pre><code>alter default privileges for role postgres in schema public
   revoke execute on functions from anon, authenticated;
 alter default privileges for role postgres

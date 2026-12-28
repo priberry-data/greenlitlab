@@ -10,6 +10,8 @@
 - `scan`: the prompt for a table without Row Level Security does the same. Old policies do nothing while it is off, and start working
   when it is turned on.
 - The prompt for a Supabase Security Advisor result no longer says to keep every existing policy, for the same reason.
+- The prompts for functions anyone can call now also give the function to `service_role`. On newer Supabase projects your server may
+  reach a function only through the permission everybody has, so taking that away could break your server's calls.
 
 ## 0.6.9
 
