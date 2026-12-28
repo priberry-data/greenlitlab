@@ -114,7 +114,7 @@ step 5 .............. confirm it's gone<span class="x">  bundle and git history<
            <span class="dim">holds the key</span>
 <span class="dim">the browser never sees the key</span></pre>
       <p>Paste this into Lovable, Bolt, Cursor or Claude Code:</p>
-<pre class="out prompt">My app calls an API from the browser with a secret key. Move every call that uses it into a server-side function (a Supabase Edge Function, a Vercel or Netlify function, a Cloudflare Worker, or my backend). Keep the key in that function's secret environment settings, with no VITE_ or NEXT_PUBLIC_ prefix. The browser calls my function, never the provider. Only signed-in users may call it, and limit how often each user can. Then list every place the old key name still appears.</pre>
+<pre class="out prompt">My app calls an API from the browser with a secret key. Move every call that uses it into a server-side function (a Supabase Edge Function, a Vercel or Netlify function, a Cloudflare Worker, or my backend). Keep the key in that function's secret environment settings, with no VITE_ or NEXT_PUBLIC_ prefix. The browser calls my function, never the provider. Only signed-in users may call it, and limit how often each user can. If visitors who aren't signed in need it (a public chat, a contact form), limit each address and the whole app per day instead. Then list every place the old key name still appears.</pre>
       <p class="dim">A server function anyone can call is the next leak. <a href="https://github.com/priberry-data/launch-blockers/blob/main/PLAYBOOK.md#8-unauthenticated-function">Pattern 8</a> covers it.</p>
     </li>
     <li id="redeploy">
@@ -123,11 +123,11 @@ step 5 .............. confirm it's gone<span class="x">  bundle and git history<
     </li>
     <li id="confirm">
       <h3>Confirm the key is gone.</h3>
-      <p><b>From the build.</b> Search your build folder for the variable name and for a distinctive chunk of the old key: about 12 characters from the middle, not the prefix every key shares. Never paste the whole key into a command.</p>
-      <pre class="out install"><span class="p">$</span> <span data-copy>grep -rn "A_UNIQUE_CHUNK" dist build out .next/static 2&gt;/dev/null</span></pre>
-      <p>Soon, <code>npx launch-blockers check</code> will scan <code>dist</code>, <code>build</code>, <code>out</code> and <code>.next/static</code> for you. Until then, use <code>grep</code>.</p>
+      <p><b>From the build.</b> Build first, so you search the new files. Then search your build folder for the variable name and for a distinctive chunk of the old key: about 12 characters from the middle, not the prefix every key shares. Never paste the whole key into a command.</p>
+      <pre class="out install"><span class="p">$</span> <span data-copy>grep -rl "A_UNIQUE_CHUNK" dist build out .next/static 2&gt;/dev/null</span></pre>
+      <p>It prints only the names of files that still hold the key. No output means none do.</p>
       <p><b>From git history.</b> GitHub secret scanning reads your whole history on every branch, and it's free on public repositories. <a href="https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning">About secret scanning</a>. To find the commits yourself:</p>
-      <pre class="out install"><span class="p">$</span> <span data-copy>git log -p -S "A_UNIQUE_CHUNK" --all</span></pre>
+      <pre class="out install"><span class="p">$</span> <span data-copy>git log --oneline -S "A_UNIQUE_CHUNK" --all</span></pre>
       <p>Rewriting history doesn't un-leak a key. GitHub says copies stay in other people's clones and in forks, and that the first step is to revoke. <a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository">GitHub: removing sensitive data</a>. That's why step 1 is first.</p>
     </li>
   </ol>
@@ -216,7 +216,7 @@ step 5 .............. confirm it's gone<span class="x">  bundle and git history<
     <h3 id="supabase-h">Supabase<a href="#supabase" aria-label="permalink">#</a></h3>
     <p class="pubkey">The publishable key and the legacy <code>anon</code> key are meant to be public. They reach only what Row Level Security allows. Secret keys and <code>service_role</code> are not.</p>
     <dl class="kp">
-      <dt>revoke</dt><dd>Create a new secret key in Settings › API Keys, then delete the leaked secret key. Deleting can't be undone. For a leaked legacy <code>service_role</code> key: switch clients to a new secret key and a publishable key, then deactivate the legacy keys. Then, on the JWT signing keys page, click Migrate JWT secret, then Rotate keys, and revoke the legacy secret under Previously used. <a class="src" href="https://supabase.com/docs/guides/security/rotate-leaked-api-keys">rotating leaked keys</a> · <a class="src" href="https://supabase.com/docs/guides/auth/signing-keys">JWT signing keys</a></dd>
+      <dt>revoke</dt><dd>Create a new secret key in Settings › API Keys, then delete the leaked secret key. Deleting can't be undone. For a leaked legacy <code>service_role</code> key: switch your server to a new secret key and your app to a publishable key, then deactivate the legacy keys. Edge Functions that read <code>SUPABASE_SERVICE_ROLE_KEY</code> or <code>SUPABASE_ANON_KEY</code> hold the legacy keys, so change those too. Then, on the JWT signing keys page, click Migrate JWT secret, then Rotate keys, and revoke the legacy secret under Previously used. <a class="src" href="https://supabase.com/docs/guides/security/rotate-leaked-api-keys">rotating leaked keys</a> · <a class="src" href="https://supabase.com/docs/guides/auth/signing-keys">JWT signing keys</a></dd>
       <dt>usage</dt><dd>Logs in the dashboard, filtered to API Gateway requests. Retention depends on your plan: 1 day on Free, 7 on Pro. <a class="src" href="https://supabase.com/docs/guides/telemetry/logs">Supabase logs</a></dd>
       <dt>watch out</dt><dd>Supabase's order switches clients first. If someone is using the leaked key now, it says to retire it right away, even though parts of your app stop working. Deactivating the legacy keys turns off <code>anon</code> and <code>service_role</code> together. Don't re-enable them for a missed client; that brings the leaked key back. Revoking the legacy JWT secret right away signs out everyone who's signed in. To avoid that, wait at least 1 hour 15 minutes after Rotate keys (with 1-hour sessions), so current sessions expire. <a class="src" href="https://supabase.com/docs/guides/security/rotate-leaked-api-keys">rotating leaked keys</a> · <a class="src" href="https://supabase.com/docs/guides/auth/signing-keys">JWT signing keys</a></dd>
     </dl>
