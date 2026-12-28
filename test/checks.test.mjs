@@ -341,6 +341,11 @@ test("launch: a page that loads from localhost is a real break; a default title 
   assert.ok(ids(r).includes("launch:default-title"));
 });
 
+test("launch: Supabase's own sign-in cookie must stay readable by the page, so it isn't reported", async () => {
+  const r = await siteScan("shop.example", { fetcher: launchSite({ dns: GOOD_DNS, cookies: ["sb-abcdefgh-auth-token=x; Path=/; Secure"] }).fetcher });
+  assert.ok(!ids(r).some((id) => id.startsWith("launch:cookie")), ids(r).join());
+});
+
 test("launch: new secret shapes, an unlocked session cookie, no https redirect and open CORS", async () => {
   const script = `const db="postgresql://app:${"s3cretPass"}@db.abcdefgh.supabase.co:5432/postgres";const w="whse\u0063_aB3dE6gH9jK2mN5pQ8sT1vW4xY7zC0fR";`;
   const r = await siteScan("shop.example", { fetcher: launchSite({ script, dns: GOOD_DNS, cookies: ["__cf_bm=x; path=/", "session_id=abc; Path=/"], httpStays: true, cors: true }).fetcher });
