@@ -516,7 +516,7 @@ const COMPARES_SECRET = {
 // but files can't show which default a project has. So the finding stays as it is, and says so when the table is new and
 // no file grants it to anon.
 const NEW_DEFAULT = 20260530;
-const madeUnderNewDefault = (where) => Number(String(where).match(/(?:^|\/)(20\d{6})\d{6}[-_][^/]*$/)?.[1] || 0) >= NEW_DEFAULT;
+const madeUnderNewDefault = (where) => Number(String(where).match(/(?:^|\/)(20\d{6})\d{6}[-_]/)?.[1] || 0) >= NEW_DEFAULT;
 const MAY_BE_CLOSED = " (On newer Supabase defaults, nobody can use a new table through the app until a grant lets them, and Greenlit saw no such grant for this one. So it may be closed on your live app: check with npx greenlitlab <your app> --mine.)";
 // Every grant that could let visitors or signed-in users at a table, however it is written: several tables at once, a
 // whole schema, default privileges, inside a DO block or built at run time. When in doubt it counts, and the note stays away.
@@ -524,7 +524,7 @@ function visitorGrants(sql) {
   const out = [];
   if (!/\bgrant\b/i.test(sql)) return out;
   for (const part of sql.split(";")) {
-    if (!/\bgrant\b/i.test(part)) continue;
+    if (!/\bgrant\b(?!\s+(?:execute|usage)\b)/i.test(part)) continue; // functions, schemas and counters open no table
     const to = part.toLowerCase().lastIndexOf("to ");
     if (to < 0 || /\b(?:anon|authenticated|public)\b|%|\|\||\$/i.test(part.slice(to))) out.push(part.toLowerCase());
   }

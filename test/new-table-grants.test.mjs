@@ -19,6 +19,8 @@ test("a table made after the change and not granted to anon: same severity, plus
     assert.doesNotMatch(before.why, NOTE);
     assert.match(after.why, NOTE);
     assert.match(get(scan("20261210", sql, "20261210000000-3f2a.sql"), id).why, NOTE, "Lovable's older style of name");
+    assert.match(get(scan("20261210", sql, "20261210000000_first/migration.sql"), id).why, NOTE, "a dated folder");
+    assert.match(get(scan("20261210", `${sql} grant usage on schema public to anon; do $$ begin execute format('grant execute on function %s to anon', 'f'); end $$;`), id).why, NOTE);
     assert.match(get(scan("20261210", `${sql} grant all on public.members to service_role; grant select on public.other to anon;`), id).why, NOTE);
   }
 });
