@@ -55,12 +55,18 @@ order by 1;</code></pre>
   <button class="copy" type="button" data-copy-target="p1">Copy the SQL</button>
 
   <h2>3. Choose the right lock for each table</h2>
-  <p>First ask who should see what is in the table. Then use the block that fits, with your own table name.</p>
+  <p><b>First, look for rules the table already has.</b> With the lock off, they did nothing. Turn it on and they start to work, and one old rule that lets everyone in is enough to keep the table open:</p>
+<pre id="p8"><code>select policyname, cmd, roles, qual, with_check
+from pg_policies
+where schemaname = 'public' and tablename = 'your_table';</code></pre>
+  <button class="copy" type="button" data-copy-target="p8">Copy the SQL</button>
+  <p>Remove each one that doesn't fit, with <code>drop policy "its name" on public.your_table;</code>.</p>
+  <p>Then ask who should see what is in the table, and use the block that fits, with your own table name.</p>
   <h3>Only your server uses it</h3>
   <p>For example logs, settings, payment records or an old backup copy. Turn the lock on and add no rules:</p>
 <pre id="p2"><code>alter table public.your_table enable row level security;</code></pre>
   <button class="copy" type="button" data-copy-target="p2">Copy the SQL</button>
-  <p>Visitors and signed-in users now get nothing. Server code that uses your secret key keeps working. Supabase may then show a small note, “RLS Enabled No Policy”. For a table like this, that is what you want.</p>
+  <p>With no rules left on it, visitors and signed-in users get nothing. Server code that uses your secret key keeps working. Supabase may then show a small note, “RLS Enabled No Policy”. For a table like this, that is what you want.</p>
   <h3>Each person should see their own rows</h3>
   <p>For example profiles, orders or messages. This needs a column that holds the owner's id, here <code>user_id</code>:</p>
 <pre id="p3"><code>alter table public.your_table enable row level security;
@@ -82,6 +88,15 @@ create policy "Anyone can read" on public.your_table
 for select using (true);</code></pre>
   <button class="copy" type="button" data-copy-target="p4">Copy the SQL</button>
   <p>Use this only if every column is fine for a stranger to see. If one column holds an email address or a phone number, move it to another table first.</p>
+  <h3>Strangers fill it in, but may not read it</h3>
+  <p>For example a waitlist or a contact form. Anyone can add a row, and only your server can read them:</p>
+<pre id="p9"><code>alter table public.your_table enable row level security;
+
+create policy "Anyone can add" on public.your_table
+for insert to anon, authenticated
+with check (true);</code></pre>
+  <button class="copy" type="button" data-copy-target="p9">Copy the SQL</button>
+  <p>Supabase then shows the milder warning “RLS Policy Always True”. For a form like this, that is expected. If the form now fails, your code may be asking for the new row back: with Supabase's library, remove <code>.select()</code> after <code>.insert()</code>. Strangers can still send junk, so limit how much one person can send.</p>
 
   <h2>4. The warning is gone. Is the table locked?</h2>
   <p>Not always. The warning asks one question: is the lock on? It doesn't ask what your rules let through. We tried different fixes on a test table and ran Supabase's own checks after each one:</p>
@@ -91,31 +106,34 @@ for select using (true);</code></pre>
     <li><b>A rule that lets every signed-in person read</b> (<code>to authenticated using (true)</code>): no warning about the rule here either. If anyone can sign up for your app, anyone can read the table.</li>
   </ul>
   <p>If your project has the GraphQL extension on, you may also see “Public Can See Object in GraphQL Schema”. That one is about the table's name and columns, not its rows. You get it for a well-locked table too.</p>
-  <p>AI builders sometimes write rules like these to make an empty screen work again. So read the rules, not only the warning. This lists the ones that let everybody in their group through:</p>
-<pre id="p5"><code>select tablename, policyname, cmd, roles
+  <p>AI builders sometimes write rules like these to make an empty screen work again. So read the rules, not only the warning. This lists all of them:</p>
+<pre id="p5"><code>select tablename, policyname, cmd, roles, qual, with_check
 from pg_policies
 where schemaname = 'public'
-  and (qual = 'true' or with_check = 'true')
-order by tablename;</code></pre>
+order by tablename, policyname;</code></pre>
   <button class="copy" type="button" data-copy-target="p5">Copy the SQL</button>
+  <p><code>qual</code> decides which rows a person can reach, and <code>with_check</code> what they can write. If one says <code>true</code>, it lets in everybody the rule is for. If it only asks whether someone is signed in, such as <code>auth.uid() IS NOT NULL</code> or <code>auth.role() = 'authenticated'</code>, it lets in every account. A rule for one person's own rows compares <code>auth.uid()</code> with a column.</p>
 
   <h2>5. Or let your builder do it</h2>
   <p>Paste this into Lovable, Bolt or your coding agent. It asks for a plan before anything changes.</p>
 <pre id="p6"><code>Supabase warns that some of my tables are publicly accessible
 (rls_disabled_in_public).
 1. List every table in the public schema with Row Level Security off.
-   For each one, tell me what it holds and which screens or
-   functions use it.
+   For each one, tell me what it holds, which screens, functions
+   or triggers use it, and which policies it already has.
 2. For each table, say which it is: only the server uses it, each
-   person sees their own rows, or everyone may read it. If you
-   are not sure, ask me. Wait for my yes before you change anything.
-3. Then turn on Row Level Security for each one in a migration.
+   person sees their own rows, everyone may read it, or strangers
+   may add to it but not read it. If you are not sure, ask me.
+   Wait for my yes before you change anything.
+3. Then turn on Row Level Security for each one in a migration,
+   and drop its old policies that let in more people than that.
    Server-only tables get no policies. Own-rows tables get
    policies that compare auth.uid() with the owner column.
-   Public tables get a read policy only.
+   Public tables get a read policy only. Tables strangers add to
+   get an insert policy only.
 4. Never use "using (true)" or "with check (true)" to make an
    empty screen work again, except to read a table I said
-   everyone may read.
+   everyone may read, or to add to one I said strangers may add to.
 5. If a new table needs a grant, grant it only to the roles that
    use it, after Row Level Security is on. Never grant a private
    table to anon.
@@ -131,9 +149,11 @@ Then list every policy you added, in plain words.</code></pre>
     <li><b>From the outside:</b> run <code>npx greenlitlab yourapp.com --mine</code> on your own computer. It uses only your public key, and tells you which tables anyone can read. It doesn't sign in, so it can't see what one user could read of another's.</li>
   </ul>
   <p>If a screen is empty now, a rule is probably missing. Add the rule that screen needs. Don't turn the lock off again.</p>
-  <p>If you see “permission denied for table”, a rule won't help. The table is missing a grant, which decides who may use the table at all. Supabase said that from 30 October 2026, new tables get none by themselves (<a href="https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically">its announcement</a>). The error names a grant to add. Read it before you run it: turn the lock on first, and grant a table to <code>anon</code> only if strangers should read it. For a table where people see and add their own rows:</p>
+  <p>If saving fails with “violates row-level security policy”, look at which table the message names. If it is the table you save to, it needs a rule for adding or changing rows. If it is another one, such as a log, a trigger is probably writing to it. Don't open the log to everyone. Ask your builder to make the trigger's function <code>security definer</code> with a fixed <code>search_path</code>.</p>
+  <p>If you see “permission denied for table”, a rule won't help. The table is missing a grant, which decides who may use the table at all. Supabase said that from 30 October 2026, new tables get none by themselves (<a href="https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically">its announcement</a>). The error names a grant to add. Read it before you run it: turn the lock on first, and give <code>anon</code> only what strangers need: <code>select</code> to read a public table, <code>insert</code> to fill in a form. For a table where people see and add their own rows:</p>
 <pre id="p7"><code>grant select, insert on public.your_table to authenticated;</code></pre>
   <button class="copy" type="button" data-copy-target="p7">Copy the SQL</button>
+  <p>If the error then says “permission denied for sequence”, the table numbers its rows with a counter that needs a grant too: <code>grant usage on sequence public.the_name_in_the_error to authenticated;</code>.</p>
 
   <h2>7. If the table held personal data</h2>
   <p>The lock stops the next stranger. It can't tell you whether one was there before. If the table held passwords, keys or tokens, replace them. If it held details about people, look at your project's API logs today. On 28 December 2026, Supabase kept them for 1 day on the free plan and 7 days on Pro (<a href="https://supabase.com/docs/guides/telemetry/logs">Supabase's list</a>). Depending on where your users live, you may also have a duty to tell them or a regulator, so ask someone who knows the rules there.</p>
