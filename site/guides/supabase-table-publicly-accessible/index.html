@@ -86,10 +86,11 @@ for select using (true);</code></pre>
   <h2>4. The warning is gone. Is the table locked?</h2>
   <p>Not always. The warning asks one question: is the lock on? It doesn't ask what your rules let through. We tried different fixes on a test table and ran Supabase's own checks after each one:</p>
   <ul>
-    <li><b>A rule that lets everyone read</b> (<code>for select using (true)</code>): no security warning at all, and a stranger can still read every row.</li>
+    <li><b>A rule that lets everyone read</b> (<code>for select using (true)</code>): no warning about the rule, and a stranger can still read every row.</li>
     <li><b>A rule that lets everyone do everything</b> (<code>for all using (true)</code>): the serious warning turns into a milder one, “RLS Policy Always True”. A stranger can still read, change and delete every row.</li>
-    <li><b>A rule that lets every signed-in person read</b> (<code>to authenticated using (true)</code>): no security warning. If anyone can sign up for your app, anyone can read the table.</li>
+    <li><b>A rule that lets every signed-in person read</b> (<code>to authenticated using (true)</code>): no warning about the rule here either. If anyone can sign up for your app, anyone can read the table.</li>
   </ul>
+  <p>If your project has the GraphQL extension on, you may also see “Public Can See Object in GraphQL Schema”. That one is about the table's name and columns, not its rows. You get it for a well-locked table too.</p>
   <p>AI builders sometimes write rules like these to make an empty screen work again. So read the rules, not only the warning. This lists the ones that let everybody in their group through:</p>
 <pre id="p5"><code>select tablename, policyname, cmd, roles
 from pg_policies
@@ -115,7 +116,10 @@ order by tablename;</code></pre>
 4. Never use "using (true)" or "with check (true)" to make an
    empty screen work again, except to read a table I said
    everyone may read.
-5. If people can edit their own row, make sure they can't change
+5. If a new table needs a grant, grant it only to the roles that
+   use it, after Row Level Security is on. Never grant a private
+   table to anon.
+6. If people can edit their own row, make sure they can't change
    a role, plan, credits or balance in it.
 Then list every policy you added, in plain words.</code></pre>
   <button class="copy" type="button" data-copy-target="p6">Copy the prompt</button>
@@ -126,7 +130,10 @@ Then list every policy you added, in plain words.</code></pre>
     <li><b>Two accounts:</b> sign in as two different test people. Neither should see the other's rows.</li>
     <li><b>From the outside:</b> run <code>npx greenlitlab yourapp.com --mine</code> on your own computer. It uses only your public key, and tells you which tables anyone can read. It doesn't sign in, so it can't see what one user could read of another's.</li>
   </ul>
-  <p>If a screen is empty now, a rule is missing. Add the rule that screen needs. Don't turn the lock off again.</p>
+  <p>If a screen is empty now, a rule is probably missing. Add the rule that screen needs. Don't turn the lock off again.</p>
+  <p>If you see “permission denied for table”, a rule won't help. The table is missing a grant, which decides who may use the table at all. Supabase said that from 30 October 2026, new tables get none by themselves (<a href="https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically">its announcement</a>). The error names a grant to add. Read it before you run it: turn the lock on first, and grant a table to <code>anon</code> only if strangers should read it. For a table where people see and add their own rows:</p>
+<pre id="p7"><code>grant select, insert on public.your_table to authenticated;</code></pre>
+  <button class="copy" type="button" data-copy-target="p7">Copy the SQL</button>
 
   <h2>7. If the table held personal data</h2>
   <p>The lock stops the next stranger. It can't tell you whether one was there before. If the table held passwords, keys or tokens, replace them. If it held details about people, look at your project's API logs today. On 28 December 2026, Supabase kept them for 1 day on the free plan and 7 days on Pro (<a href="https://supabase.com/docs/guides/telemetry/logs">Supabase's list</a>). Depending on where your users live, you may also have a duty to tell them or a regulator, so ask someone who knows the rules there.</p>
@@ -156,6 +163,8 @@ Then list every policy you added, in plain words.</code></pre>
   <h2>What we found in real apps</h2>
   <ul>
     <li><a href="https://priberry.com/research/lovable-open-tables/">About 1 in 7 public Lovable apps with a database would leave personal data open to anyone</a></li>
+    <li><a href="https://priberry.com/research/lovable-open-profiles/">The profiles table that anyone can read, with the lock on</a></li>
+    <li><a href="https://priberry.com/research/fix-advice/">When a Supabase security fix breaks your app</a></li>
   </ul>
 </article>
 </main>
