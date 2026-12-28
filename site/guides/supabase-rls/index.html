@@ -44,7 +44,7 @@
   <div class="note"><p>The other key, <code>service_role</code> (or <code>sb_secret_</code>), skips RLS completely. It must never appear in your frontend. If it does, stop reading and <a href="/guides/leaked-api-key/">rotate it now</a>.</p></div>
 
   <h2>1. Is RLS turned on for every table?</h2>
-  <p>In the Supabase dashboard, open <b>Advisors → Security Advisor</b>. A warning that RLS is disabled on a table in <code>public</code> is the most serious thing it can tell you. The Table Editor also labels these tables "Unrestricted".</p>
+  <p>In the Supabase dashboard, open <b>Advisors → Security Advisor</b>. A warning that RLS is disabled on a table in <code>public</code> is the most serious thing it can tell you (<a href="/guides/supabase-table-publicly-accessible/">what to do about that warning</a>). The Table Editor also labels these tables "Unrestricted".</p>
   <p>Or ask the database directly in the SQL editor:</p>
 <pre><code>select tablename, rowsecurity
 from pg_tables
@@ -105,6 +105,7 @@ where n.nspname = 'public' and p.prosecdef;</code></pre>
   <section class="more">
     <p><b>More guides</b></p>
     <ul>
+      <li><a href="/guides/supabase-table-publicly-accessible/">Supabase says “Table publicly accessible”: what to do</a></li>
       <li><a href="/guides/lovable-app-security/">Is my Lovable app secure? A checklist before launch</a></li>
       <li><a href="/guides/leaked-api-key/">I leaked an API key in my frontend. What now?</a></li>
       <li><a href="/guides/supabase-functions/">Is your Supabase function still open after revoke?</a></li>

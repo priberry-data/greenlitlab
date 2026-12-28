@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supabase says “Table publicly accessible”: what to do · Greenlit</title>
+<meta name="description" content="Supabase warned you about rls_disabled_in_public? What it means, how to fix it without breaking your app, and why the warning can go away while the table is still open.">
+<link rel="canonical" href="https://greenlit.priberry.com/guides/supabase-table-publicly-accessible/">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Greenlit">
+<meta property="og:title" content="Supabase says “Table publicly accessible”: what to do">
+<meta property="og:description" content="What the warning means, how to fix it without breaking your app, and why it can go away while the table is still open.">
+<meta property="og:url" content="https://greenlit.priberry.com/guides/supabase-table-publicly-accessible/">
+<meta property="og:image" content="https://greenlit.priberry.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css?v=0.4.5">
+<link rel="stylesheet" href="/guide.css?v=3">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Supabase says “Table publicly accessible”: what to do", "description": "Supabase warned you about rls_disabled_in_public? What it means, how to fix it without breaking your app, and why the warning can go away while the table is still open.", "url": "https://greenlit.priberry.com/guides/supabase-table-publicly-accessible/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/supabase-table-publicly-accessible/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-28"}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="mark" href="/" aria-label="Greenlit home">greenl<span class="i">ı</span>t</a>
+  <nav aria-label="Sections">
+    <a href="/guides/">Guides</a>
+    <a href="/">Check your app</a>
+    <a class="gh" href="https://github.com/priberry-data/greenlitlab">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<article class="guide">
+  <p class="eyebrow">Guide · Supabase, Lovable and Bolt</p>
+  <h1>Supabase says “Table publicly accessible”: what to do</h1>
+  <p class="lede">Take this one seriously. It means a table in your database has no lock, so a stranger may be able to read what is in it. The lock is one line of SQL. But that line alone can leave your app's screens empty, and the wrong rule makes the warning go away while the table stays open.</p>
+  <p class="meta">Updated 28 December 2026. We checked the meaning against Supabase's own pages that day, and ran the SQL below, with Supabase's published checks, on a test Postgres 17 database.</p>
+
+  <h2>1. What the warning means</h2>
+  <p>Supabase also calls it <code>rls_disabled_in_public</code>, or “RLS Disabled in Public”. RLS is Row Level Security, the lock that decides who gets which rows. Supabase shows the warning when a table that its API can reach has RLS off, and visitors or signed-in users are allowed to read it. (<a href="https://supabase.com/docs/guides/database/database-advisors?lint=0013_rls_disabled_in_public">Supabase's explanation</a>)</p>
+  <p>Your app's public key is in every visitor's browser, and that is normal. With the lock off, that key is usually enough to read the table, and often to change or delete rows too.</p>
+  <p>If the warning came by email, don't use the links in it. Open your Supabase dashboard yourself and go to <b>Advisors → Security Advisor</b>. The same warning is there if it is real.</p>
+
+  <h2>2. See every table it is about</h2>
+  <p>Paste this into the SQL Editor. It only looks. It changes nothing.</p>
+<pre id="p1"><code>select c.relname as open_table
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relkind = 'r'
+  and not c.relrowsecurity
+  and (has_table_privilege('anon', c.oid, 'select')
+    or has_table_privilege('authenticated', c.oid, 'select'))
+order by 1;</code></pre>
+  <button class="copy" type="button" data-copy-target="p1">Copy the SQL</button>
+
+  <h2>3. Choose the right lock for each table</h2>
+  <p>First ask who should see what is in the table. Then use the block that fits, with your own table name.</p>
+  <h3>Only your server uses it</h3>
+  <p>For example logs, settings, payment records or an old backup copy. Turn the lock on and add no rules:</p>
+<pre id="p2"><code>alter table public.your_table enable row level security;</code></pre>
+  <button class="copy" type="button" data-copy-target="p2">Copy the SQL</button>
+  <p>Visitors and signed-in users now get nothing. Server code that uses your secret key keeps working. Supabase may then show a small note, “RLS Enabled No Policy”. For a table like this, that is what you want.</p>
+  <h3>Each person should see their own rows</h3>
+  <p>For example profiles, orders or messages. This needs a column that holds the owner's id, here <code>user_id</code>:</p>
+<pre id="p3"><code>alter table public.your_table enable row level security;
+
+create policy "Read own rows" on public.your_table
+for select to authenticated
+using ((select auth.uid()) = user_id);
+
+create policy "Add own rows" on public.your_table
+for insert to authenticated
+with check ((select auth.uid()) = user_id);</code></pre>
+  <button class="copy" type="button" data-copy-target="p3">Copy the SQL</button>
+  <p>People can't change or delete rows until you add rules for that too. Be careful there: if the table also holds a role, a plan or credits, a rule that lets people change their own row lets them change those.</p>
+  <h3>Everyone may read it</h3>
+  <p>For example a product list or blog posts. Visitors can read, and only your server can write:</p>
+<pre id="p4"><code>alter table public.your_table enable row level security;
+
+create policy "Anyone can read" on public.your_table
+for select using (true);</code></pre>
+  <button class="copy" type="button" data-copy-target="p4">Copy the SQL</button>
+  <p>Use this only if every column is fine for a stranger to see. If one column holds an email address or a phone number, move it to another table first.</p>
+
+  <h2>4. The warning is gone. Is the table locked?</h2>
+  <p>Not always. The warning asks one question: is the lock on? It doesn't ask what your rules let through. We tried different fixes on a test table and ran Supabase's own checks after each one:</p>
+  <ul>
+    <li><b>A rule that lets everyone read</b> (<code>for select using (true)</code>): no security warning at all, and a stranger can still read every row.</li>
+    <li><b>A rule that lets everyone do everything</b> (<code>for all using (true)</code>): the serious warning turns into a milder one, “RLS Policy Always True”. A stranger can still read, change and delete every row.</li>
+    <li><b>A rule that lets every signed-in person read</b> (<code>to authenticated using (true)</code>): no security warning. If anyone can sign up for your app, anyone can read the table.</li>
+  </ul>
+  <p>AI builders sometimes write rules like these to make an empty screen work again. So read the rules, not only the warning. This lists the ones that let everybody in their group through:</p>
+<pre id="p5"><code>select tablename, policyname, cmd, roles
+from pg_policies
+where schemaname = 'public'
+  and (qual = 'true' or with_check = 'true')
+order by tablename;</code></pre>
+  <button class="copy" type="button" data-copy-target="p5">Copy the SQL</button>
+
+  <h2>5. Or let your builder do it</h2>
+  <p>Paste this into Lovable, Bolt or your coding agent. It asks for a plan before anything changes.</p>
+<pre id="p6"><code>Supabase warns that some of my tables are publicly accessible
+(rls_disabled_in_public).
+1. List every table in the public schema with Row Level Security off.
+   For each one, tell me what it holds and which screens or
+   functions use it.
+2. For each table, say which it is: only the server uses it, each
+   person sees their own rows, or everyone may read it. If you
+   are not sure, ask me. Wait for my yes before you change anything.
+3. Then turn on Row Level Security for each one in a migration.
+   Server-only tables get no policies. Own-rows tables get
+   policies that compare auth.uid() with the owner column.
+   Public tables get a read policy only.
+4. Never use "using (true)" or "with check (true)" to make an
+   empty screen work again, except to read a table I said
+   everyone may read.
+5. If people can edit their own row, make sure they can't change
+   a role, plan, credits or balance in it.
+Then list every policy you added, in plain words.</code></pre>
+  <button class="copy" type="button" data-copy-target="p6">Copy the prompt</button>
+
+  <h2>6. Test it like a stranger</h2>
+  <ul>
+    <li><b>Signed out:</b> open your app in a private window. Public pages should still work.</li>
+    <li><b>Two accounts:</b> sign in as two different test people. Neither should see the other's rows.</li>
+    <li><b>From the outside:</b> run <code>npx greenlitlab yourapp.com --mine</code> on your own computer. It uses only your public key, and tells you which tables anyone can read. It doesn't sign in, so it can't see what one user could read of another's.</li>
+  </ul>
+  <p>If a screen is empty now, a rule is missing. Add the rule that screen needs. Don't turn the lock off again.</p>
+
+  <h2>7. If the table held personal data</h2>
+  <p>The lock stops the next stranger. It can't tell you whether one was there before. If the table held passwords, keys or tokens, replace them. If it held details about people, look at your project's API logs today. On 28 December 2026, Supabase kept them for 1 day on the free plan and 7 days on Pro (<a href="https://supabase.com/docs/guides/telemetry/logs">Supabase's list</a>). Depending on where your users live, you may also have a duty to tell them or a regulator, so ask someone who knows the rules there.</p>
+
+  <h2>Other names you may see</h2>
+  <ul>
+    <li><b>Sensitive Columns Exposed:</b> the same problem, on a table with a column name like <code>password</code> or <code>ssn</code>. Do this one first.</li>
+    <li><b>Policy Exists RLS Disabled:</b> you have rules, but the lock is off, so they do nothing. Read the rules, then turn the lock on.</li>
+    <li><b>Security Definer View:</b> a saved view can show rows its table would hide. Our <a href="/guides/supabase-rls/">RLS guide</a> has the fix.</li>
+    <li><b>Function Search Path Mutable:</b> a setting is missing on a database function. It is a milder warning and doesn't mean that a table is open.</li>
+  </ul>
+
+  <section class="cta">
+    <h2>See what a stranger sees</h2>
+    <p>Paste your app's address. Greenlit reads only what any visitor's browser gets, grades it from A to F, and writes a fix prompt for each problem. For the tables, use the command in step 6. Free, no sign-up.</p>
+    <a class="go" href="/">Check your app</a>
+  </section>
+
+  <section class="more">
+    <p><b>More guides</b></p>
+    <ul>
+      <li><a href="/guides/supabase-rls/">How to check your Supabase RLS before launch</a></li>
+      <li><a href="/guides/supabase-functions/">Is your Supabase function still open after revoke?</a></li>
+      <li><a href="/guides/lovable-app-security/">Is my Lovable app secure? A checklist before launch</a></li>
+    </ul>
+  </section>
+  <h2>What we found in real apps</h2>
+  <ul>
+    <li><a href="https://priberry.com/research/lovable-open-tables/">About 1 in 7 public Lovable apps with a database would leave personal data open to anyone</a></li>
+  </ul>
+</article>
+</main>
+
+<footer class="foot wrap">
+  <span class="mark small">greenl<span class="i">ı</span>t</span>
+  <span>Made by <a href="https://priberry.com">Priberry</a>, the crash-test lab for AI agents. Also: <a href="/blockers/">Launch Blockers</a>, the documented leaks, checked before you deploy · <a href="https://priberry.com/rolelock/">Rolelock</a>, can your users raise their own role · <a href="https://priberry.com/meterlock/">Meterlock</a>, can a stranger run up your AI bill · <a href="https://priberry.com/data-map/">Data Map</a>, what personal data does your app hold, and who can read it · <a href="https://priberry.com/package-guard/">Package Guard</a>, is that package real, and is it malware · <a href="https://priberry.com/snapshot/">Snapshot</a>, if your database vanished, could you get it back · <a href="https://crumple.priberry.com">Crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">Tare</a>, what your agent wastes · <a href="https://markos.priberry.com">MarkOS</a>, an AI exec team on your own computer.</span>
+  <span><a href="/">Greenlit</a> · <a href="/blockers/">Launch Blockers</a> · <a href="/blockers/key-panic/">Key Panic</a> · <a href="https://priberry.com/research/">Research</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
+</footer>
+<script src="/guides/copy.js?v=2" defer></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a18f85d41ea64b02bb47e6ca80b4f81c"}'></script>
+</body>
+</html>
