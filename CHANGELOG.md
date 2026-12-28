@@ -5,7 +5,7 @@
 Every fix was followed word for word on made-up apps. These left a hole open or broke the app, and are corrected:
 
 - **A leaked Supabase service_role key.** Making new keys doesn't stop the old one. The steps now say when it stops working, that
-  switching off the old-style keys switches off the old anon key too, and to put the new keys in first.
+  switching off the old-style keys switches off the old anon key too, to put the new keys in first, and to revoke the old signing secret last.
 - **Any other leaked key.** Make the new one, give it to the backend, then revoke the old one the same day. Before, the only key could be
   revoked with nothing to replace it. Suggested names no longer start with `SUPABASE_`, which Supabase refuses.
 - **Emails and phone numbers that others can read.** Every open policy has to go, not just the one found. The copy of public names is filled
