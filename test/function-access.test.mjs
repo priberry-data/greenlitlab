@@ -143,9 +143,11 @@ test("a function that access rules call: the fix keeps those rules working", () 
 test("a function no rule calls: the usual fix, with a warning to look first", () => {
   for (const other of ["using (this_is_boss(auth.uid()))", "using (auth.is_boss(auth.uid()))", "using (is_boss)"]) {
     const f = scan(`create table posts (id uuid); ${fn("is_boss")}`, `create policy a on posts ${other};`)[0];
-    assert.match(f.fix, /^Revoke execute from anon and public/, other);
-    assert.match(f.prompt, /writes every table in it with its schema.*First look for anything that calls it/s);
+    assert.match(f.fix, /^Revoke execute from public, anon and authenticated, then grant it to service_role/, other);
+    // authenticated has a grant of its own on older projects, and auth.uid() is empty for the app's own server.
+    assert.match(f.prompt, /revokes execute on it from public, anon and authenticated, grants it to service_role.*auth\.role\(\) = 'service_role'/s);
+    assert.match(f.prompt, /writes every table, function and type in it with its schema.*First look for anything that calls it/s);
   }
   const dropped = scan(`create table posts (id uuid); ${fn("is_boss")} create policy a on posts using (is_boss(id));`, "drop policy a on posts;")[0];
-  assert.match(dropped.fix, /^Revoke execute from anon/);
+  assert.match(dropped.fix, /^Revoke execute from public, anon and authenticated/);
 });

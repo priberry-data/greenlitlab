@@ -94,3 +94,8 @@ test("open Firebase rules: a new Firestore document is checked by the data being
   assert.match(f("firestore.rules", "service cloud.firestore {\n match /databases/{database}/documents {\n  match /{document=**} { allow read, write: if request.auth != null; }\n }\n}").prompt, want);
   assert.doesNotMatch(f("storage.rules", "service firebase.storage {\n match /b/{bucket}/o {\n  match /{allPaths=**} { allow read, write: if true; }\n }\n}").prompt, want);
 });
+
+test("storage: the prompt says what a literal reader needs, so files close and uploads keep working", () => {
+  const p = scanFiles(new Map([["supabase/migrations/20260101_a.sql", "insert into storage.buckets (id, name, public) values ('documents', 'documents', true);"]])).findings.find((f) => f.id === "scan:public-bucket:documents").prompt;
+  assert.match(p, /public = false.*drop each storage\.objects policy.*serves other buckets, narrow it.*upload, replace and delete, only their own files.*First look at the paths/s);
+});

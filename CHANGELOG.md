@@ -9,12 +9,14 @@
   and roles or credits a user could set when adding a row. **If you used the earlier prompt or SQL, run the check again.**
 - `scan`: the prompt for a table without Row Level Security does the same. Old policies do nothing while it is off, and start working
   when it is turned on.
-- The prompt for a Supabase Security Advisor result no longer says to keep every existing policy, for the same reason. The one for a
-  public storage bucket now says to drop the open policies too.
+- The prompt for a Supabase Security Advisor result no longer says to keep every existing policy, for the same reason. The ones for
+  storage say to drop or narrow the open policies too, and to keep uploads working. The one from the check of your live app now also
+  makes the bucket private: closing its list alone left every file open to anyone with the link.
 - The prompts for functions anyone can call now also give the function to `service_role`. On newer Supabase projects your server may
-  reach a function only through the permission everybody has, so taking that away could break your server's calls.
+  reach a function only through the permission everybody has, so taking that away could break your server's calls. They also take it from
+  signed-in users who don't need it, and say how a check of `auth.uid()` can let your server through.
 - The Firestore rules it suggests now let people add their own documents. The example checked only the stored document, so once the leak was
-  closed the app could not save anything new. Both Firebase prompts also say to remove broader rules, which would keep the data open.
+  closed the app could not save anything new. The Firebase prompts also cover broader rules that would keep the data open, lists, shared documents and public pages.
 
 ## 0.6.9
 
