@@ -2,8 +2,13 @@
 
 ## 0.6.9
 
-- **The README names Rolelock 0.1.5.** It named 0.1.3. Rolelock 0.1.3 could say CLEAR on a project where Lovable's older migration files had not been read.
-- Greenlit itself is unchanged.
+- **Greenlit knows that a new Supabase table may be closed until something grants access to it.** Supabase changed that default in 2026.
+  Your files can't show which default your project has, so the finding and its severity stay the same. If the table is new and no file
+  grants it to visitors, `scan` now says it may be closed on your live app, and how to check.
+- The fix prompts tell your AI what to do about "permission denied for table": grant the table only to the roles that need it, and never
+  grant a private table to `anon`.
+- **The README names Rolelock 0.1.5.** It named 0.1.3. Rolelock 0.1.3 could say CLEAR on a project where Lovable's older migration files
+  had not been read.
 
 ## 0.6.8
 

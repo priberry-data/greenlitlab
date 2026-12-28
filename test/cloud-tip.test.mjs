@@ -70,9 +70,9 @@ test("cloud line: never in scan --json, whose bytes match greenlitlab 0.6.2, and
     const out = json.stdout.replace(/\r\n/g, "\n");
     const where = JSON.parse(out).dir;
     assert.equal(path.basename(where), path.basename(dir));
-    // 0.6.5 added one sentence to the prompt for a table without Row Level Security; everything else is 0.6.2's.
-    const parts = out.split(" Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those.");
-    assert.equal(parts.length, 2, "the new sentence, once");
+    // 0.6.5 and 0.6.9 each added one sentence to the prompt for a table without Row Level Security; the rest is 0.6.2's.
+    const parts = out.split(" If a table then answers \\\"permission denied for table\\\", grant it only to the roles that need it, and never grant a private table to anon. Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those.");
+    assert.equal(parts.length, 2, "the new sentences, once");
     assert.equal(parts.join(""), before.replace('"dir": "<dir>"', `"dir": ${JSON.stringify(where)}`), "--json is byte for byte what 0.6.2 printed");
   }
   // --fail-on decides the exit code with or without the line.

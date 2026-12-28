@@ -512,6 +512,13 @@ const COMPARES_SECRET = {
 };
 
 // "Each user reaches their own rows" is the wrong lock for a row the user must not edit: it would let them promote or pay themselves.
+// Since 2026 Supabase gives a new table no grants by itself (new projects first, then all: supabase.com/changelog/45329),
+// but files can't show which default a project has. So the finding stays as it is, and says so when the table is new and
+// no file grants it to anon.
+const NEW_DEFAULT = 20260530;
+const madeUnderNewDefault = (where) => Number(String(where).match(/(?:^|\/)(20\d{6})\d{6}[-_][^/]*$/)?.[1] || 0) >= NEW_DEFAULT;
+const MAY_BE_CLOSED = " (On newer Supabase defaults, visitors can't use a new table until a grant lets them, and no file here grants this one to anon. So it may be closed on your live app: check with npx greenlitlab <your app> --mine.)";
+const GRANT_NOTE = 'If a table then answers "permission denied for table", grant it only to the roles that need it, and never grant a private table to anon.';
 const NEVER = "Don't let users change a row that holds their own role, plan, credits, balance or payments: only the server should write those.";
 
 // Code that runs in the visitor's browser, judged by where it lives and what it says about itself.
@@ -775,6 +782,7 @@ function scanPass(input, opts, doPass) {
     if (!privs.has(t)) privs.set(t, { anon: { table: true, cols: new Set() }, authenticated: { table: true, cols: new Set() } });
     return privs.get(t);
   };
+  const mayBeClosed = (t) => (madeUnderNewDefault(created.get(t)?.where) && !privs.get(t)?.anon.granted ? MAY_BE_CLOSED : "");
   const buckets = new Map(); // bucket id -> { public, where }
   const views = new Map(); // view -> { where, invoker, auth, revoked }
   const functions = new FunctionAccess();
@@ -1196,8 +1204,9 @@ function scanPass(input, opts, doPass) {
           for (const t of targets)
             for (const r of roles) {
               const pr = privOf(t)[r];
+              if (cols && grant) pr.granted = true;
               if (cols) for (const c of cols) grant ? pr.cols.add(c) : pr.cols.delete(c);
-              else if (grant) pr.table = true;
+              else if (grant) (pr.table = true), (pr.granted = true);
               else (pr.table = false), pr.cols.clear(); // revoking the table's privilege revokes its column privileges too
             }
         }
@@ -1255,7 +1264,7 @@ function scanPass(input, opts, doPass) {
       if (protectedTables.has(rawTable) || !usesSupabase) continue;
       const maybe = dynamic.has(rawTable) || conditionalRls.has(rawTable);
       const table = shown(rawTable);
-      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${conditionalRls.has(rawTable) ? " (A migration switches it on only under a condition, so check the live database.)" : maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. ${NEVER} Show me the SQL.` });
+      add({ id: `scan:no-rls:${table}`, severity: maybe ? "medium" : "high", where: info.where, title: maybe ? `Greenlit couldn't see Row Level Security switched on for "${table}"` : `The table "${table}" is created without Row Level Security`, why: `No migration turns Row Level Security on for it.${conditionalRls.has(rawTable) ? " (A migration switches it on only under a condition, so check the live database.)" : maybe ? " (A statement built at run time switches it on for some tables, and Greenlit can't tell whether this is one of them.)" : ""} If the app's public key can reach the table, every row is readable. (If you turned it on in the dashboard instead, the live database may be fine: check with npx greenlitlab <your app> --mine.)${mayBeClosed(rawTable)}`, fix: `Add: alter table public.${sqlName(table)} enable row level security; plus a policy for the owner.`, first: null, prompt: `My migrations create the table "${table}" but never enable Row Level Security on it${maybe ? " in a statement I can read" : ""}. Write a new migration that enables it and adds policies so a signed-in user reaches only their own rows (auth.uid() = the owner column; add one if needed). If the table is meant to be public to read, say so and add a read-only policy. ${GRANT_NOTE} ${NEVER} Show me the SQL.` });
     }
 
   const openProfiles = new Map(); // table -> { everyone, where, contact, signedInCheck }
@@ -1359,14 +1368,14 @@ function scanPass(input, opts, doPass) {
     // A table of places or listings, or columns that are a business's own (support_email, venue_address), is usually
     // public on purpose: asked about, not blocked. People's details are blocked.
     const listing = LISTING_TABLE(rawTable) || o.contact.every(BUSINESS_COLUMN);
-    const lock = `replaces that policy so a user can read only their own row (auth.uid() = id, or the table's owner column). If the app must show other users' public fields, such as a display name or avatar, keep only those columns in a public view or table and lock "${table}" to its owner. A view must be created with security_invoker = true, and then it follows "${table}"'s locked rule, so if other users' names must still show, use a separate public table with only those columns, kept in step by a trigger`;
+    const lock = `replaces that policy so a user can read only their own row (auth.uid() = id, or the table's owner column). If the app must show other users' public fields, such as a display name or avatar, keep only those columns in a public view or table and lock "${table}" to its owner. A view must be created with security_invoker = true, and then it follows "${table}"'s locked rule, so if other users' names must still show, use a separate public table with only those columns, kept in step by a trigger, and grant select on it to the roles that read it`;
     add({
       id: `scan:open-profile:${table}`,
       severity: o.everyone && !listing ? "high" : "medium",
       where: o.where,
       columns: cols,
       title: listing ? `${who} can read ${list} in every row of "${table}": check that's meant to be public` : `${who} can read every row of "${table}", including ${list}`,
-      why: `A Row Level Security policy lets ${o.everyone ? "everyone, with no login," : "every signed-in user"} read all of "${table}"${o.signedInCheck ? " (its condition only asks whether someone is signed in)" : ' (its condition is simply "true")'}, and a read rule covers every column in the row: ${list}. ${listing ? "That is right for a business's public details (a shop's address and phone, a job's application email) and a leak if they belong to people." : "A profiles table meant to show a name and an avatar hands out contact details this way."}${o.everyone ? "" : " Only signed-in users pass, but anyone can sign up."}`,
+      why: `A Row Level Security policy lets ${o.everyone ? "everyone, with no login," : "every signed-in user"} read all of "${table}"${o.signedInCheck ? " (its condition only asks whether someone is signed in)" : ' (its condition is simply "true")'}, and a read rule covers every column in the row: ${list}. ${listing ? "That is right for a business's public details (a shop's address and phone, a job's application email) and a leak if they belong to people." : "A profiles table meant to show a name and an avatar hands out contact details this way."}${o.everyone ? mayBeClosed(rawTable) : " Only signed-in users pass, but anyone can sign up."}`,
       fix: listing ? "If these are a business's public details, keep them. If they are people's, limit reads to the row's owner (auth.uid() = id)." : "Limit reads to the row's owner (auth.uid() = id), or keep the public fields (display name, avatar) in their own table or view and lock this table to its owner.",
       first: null,
       prompt: listing
