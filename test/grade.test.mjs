@@ -108,6 +108,11 @@ test("site --mine: an open Firebase database is found by names only, never data"
   const ids = r.findings.map((f) => f.id);
   assert.ok(ids.includes("firebase:rtdb"));
   assert.ok(ids.includes("firebase:firestore:users"));
+  // A new document has no resource.data yet, so creating one needs its own rule, and an update must not change the owner.
+  const rules = r.findings.find((f) => f.id === "firebase:firestore:users").prompt;
+  assert.match(rules, /allow create: if request\.auth != null && request\.auth\.uid == request\.resource\.data\.userId;/);
+  assert.match(rules, /request\.resource\.data\.userId == resource\.data\.userId; }/);
+  assert.match(r.findings.find((f) => f.id === "firebase:rtdb").prompt, /Remove any "\.read" or "\.write" higher up/);
   assert.ok(!ids.includes("firebase:firestore:posts"), "a collection that refuses is not reported");
   assert.ok(calls.filter((u) => u.includes("firestore")).every((u) => u.includes("pageSize=1") && u.includes("mask.fieldPaths=")));
   assert.equal(r.firebase.project, "demo-app");

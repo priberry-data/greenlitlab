@@ -85,3 +85,12 @@ test("a view that skips Row Level Security: the pages that read it are named", (
   assert.match(prompt(`await supabase.from("totals").select("*");`), /where my app reads it \(at least src\/pages\/Home\.tsx:1\), and whether/);
   assert.match(prompt(`await supabase.from("orders").select("*");`), /where my app reads it, and whether/);
 });
+
+test("open Firebase rules: a new Firestore document is checked by the data being written, and storage gets no such advice", () => {
+  // resource.data is the stored document, so a rule that checks only that refuses every new one.
+  const f = (name, body) => scanFiles(new Map([[name, `rules_version = '2';\n${body}`]])).findings.find((x) => x.id.startsWith("scan:firebase-open"));
+  const want = /For a new document, check request\.resource\.data .*don't let an update change the owner/;
+  assert.match(f("firestore.rules", "service cloud.firestore {\n match /databases/{database}/documents {\n  match /chats/{id} { allow read, write: if true; }\n }\n}").prompt, want);
+  assert.match(f("firestore.rules", "service cloud.firestore {\n match /databases/{database}/documents {\n  match /{document=**} { allow read, write: if request.auth != null; }\n }\n}").prompt, want);
+  assert.doesNotMatch(f("storage.rules", "service firebase.storage {\n match /b/{bucket}/o {\n  match /{allPaths=**} { allow read, write: if true; }\n }\n}").prompt, want);
+});

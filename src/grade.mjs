@@ -332,11 +332,11 @@ create policy "Anyone can read" on ${id} for select using (true);`,
   },
   rtdb: () => ({
     first: null,
-    prompt: 'Anyone on the internet can read my Firebase Realtime Database. Rewrite the database rules so nothing is readable or writable without signing in, and each user can only reach their own data, for example under /users/$uid with ".read": "auth.uid === $uid" and ".write": "auth.uid === $uid". Keep public only what truly must be public, and tell me which paths those are. Show me the final rules.',
+    prompt: 'Anyone on the internet can read my Firebase Realtime Database. Rewrite the database rules so nothing is readable or writable without signing in, and each user can only reach their own data, for example under /users/$uid with ".read": "auth.uid === $uid" and ".write": "auth.uid === $uid". Remove any ".read" or ".write" higher up that lets more people in, because a rule further down can\'t take that back. Keep public only what truly must be public, and tell me which paths those are. Show me the final rules.',
   }),
   firestore: (coll) => ({
     first: null,
-    prompt: `Anyone on the internet can read the Firestore collection "${coll}". Rewrite my Firestore security rules so "${coll}" (and every other collection) is closed by default, and a signed-in user can only read and write documents they own, for example match /${coll}/{id} { allow read, write: if request.auth != null && request.auth.uid == resource.data.userId; }. Adjust the owner field to whatever this app uses. Show me the final rules.`,
+    prompt: `Anyone on the internet can read the Firestore collection "${coll}". Rewrite my Firestore security rules so "${coll}" (and every other collection) is closed by default, and a signed-in user can only read and write documents they own, for example match /${coll}/{id} { allow read, delete: if request.auth != null && request.auth.uid == resource.data.userId; allow create: if request.auth != null && request.auth.uid == request.resource.data.userId; allow update: if request.auth != null && request.auth.uid == resource.data.userId && request.resource.data.userId == resource.data.userId; }. Adjust the owner field to whatever this app uses. Remove any other rule that also matches these documents and lets more people in: one rule that allows is enough. Where the app lists documents, it must ask only for the user's own, for example where("userId", "==", their id), or the list is refused. Don't let users set their own role, plan, credits or balance. Show me the final rules.`,
   }),
   signup: () => ({
     first: "Supabase → Authentication → Sign In / Providers → Email: turn on \"Confirm email\". If only people you invite should get in, turn off \"Allow new users to sign up\" too.",
