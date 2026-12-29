@@ -10,7 +10,7 @@
 
 ## What it checks
 - Secret keys (32 kinds: Stripe, OpenAI, OpenRouter, AWS, Supabase secret keys and more) in the JavaScript every visitor downloads
-- A Supabase service_role key in the browser
+- A Supabase secret key (sb_secret_, or the older service_role) in the browser
 - Supabase tables and Firebase data anyone can read (owner only: --mine on your own computer; counts and names, never data)
 - Source maps, clickjacking, missing security headers
 - Owner only (--mine, or the website's owner check): open sign-up without email confirmation, storage buckets anyone can list, public .env files and .git folders
@@ -24,6 +24,7 @@
 - https://greenlit.priberry.com/guides/lovable-app-security/ : ten checks before launching an AI-built app
 - https://greenlit.priberry.com/guides/supabase-rls/ : how to check Supabase Row Level Security, with SQL
 - https://greenlit.priberry.com/guides/supabase-functions/ : why revoke from public leaves a Supabase function open, and the query that shows who can call it
+- https://greenlit.priberry.com/guides/supabase-new-api-keys/ : how to move from the anon and service_role keys, which Supabase plans to deprecate in early 2027, without breaking the app
 - https://greenlit.priberry.com/guides/leaked-api-key/ : what to do when a secret key is in your frontend
 - https://greenlit.priberry.com/guides/supabase-table-publicly-accessible/ : what to do when Supabase warns "Table publicly accessible" (rls_disabled_in_public), and why the warning can go away while the table is still open
 - https://greenlit.priberry.com/guides/vulnerable-nextjs/ : what to do when Vercel or v0 says "Vulnerable version of Next.js detected", and how to check the live app

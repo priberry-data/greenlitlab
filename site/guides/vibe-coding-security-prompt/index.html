@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css?v=0.4.5">
 <link rel="stylesheet" href="/guide.css?v=3">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Security prompt for Lovable, Bolt and v0: copy and paste", "description": "A copy-and-paste security prompt for apps built with Lovable, Bolt, v0 or Replit. It covers the eight most common problems and shows how to check the fix.", "url": "https://greenlit.priberry.com/guides/vibe-coding-security-prompt/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/vibe-coding-security-prompt/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-28"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Security prompt for Lovable, Bolt and v0: copy and paste", "description": "A copy-and-paste security prompt for apps built with Lovable, Bolt, v0 or Replit. It covers the eight most common problems and shows how to check the fix.", "url": "https://greenlit.priberry.com/guides/vibe-coding-security-prompt/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/vibe-coding-security-prompt/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-29"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -36,13 +36,13 @@
   <p class="eyebrow">Guide · Copy and paste</p>
   <h1>Vibe coding security prompt: paste this into Lovable, Bolt or v0</h1>
   <p class="lede">AI builders write the code you asked for. Unless you ask, they rarely lock it down. This prompt asks your builder to fix the eight problems that show up most often in AI-built apps. Paste it in before you launch, then check from the outside that the fixes are really there.</p>
-  <p class="meta">Updated 28 December 2026</p>
+  <p class="meta">Updated 29 December 2026</p>
 
   <h2>The prompt</h2>
   <button class="copy" type="button" data-copy-target="p1">Copy the prompt</button>
   <div class="prompt" id="p1">Review this app for security before launch and fix what you find. Work through each point, then tell me what you changed and what you couldn't change.
 
-1. Secret keys: make sure no secret key is in the frontend code or in any file the browser downloads. That includes Stripe secret keys (sk_), OpenAI or Anthropic keys, and the Supabase service_role key. Move every call that needs a secret key into a server or edge function and keep the key in a server-side secret. That function must follow point 5. If a secret key was in the frontend, tell me which one, because I have to replace it myself.
+1. Secret keys: make sure no secret key is in the frontend code or in any file the browser downloads. That includes Stripe secret keys (sk_), OpenAI or Anthropic keys, and the Supabase secret key (sb_secret_, or the older service_role key). Move every call that needs a secret key into a server or edge function and keep the key in a server-side secret. That function must follow point 5. If a secret key was in the frontend, tell me which one, because I have to replace it myself.
 
 2. Database rules: list the policies every Supabase table has now, on tables with Row Level Security off too. Tell me which tables are meant to be public or shared, and wait for my answer. On the others, remove every policy that lets everyone in, such as one that is just "true", add policies so a user can only read and change their own rows, and then turn on Row Level Security. A table visitors should read needs a policy that lets them read and nothing more.
 

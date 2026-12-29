@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css?v=0.4.5">
 <link rel="stylesheet" href="/guide.css?v=3">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How to check your Supabase RLS before launch", "description": "Row Level Security is the only thing between strangers and your Supabase data. Five checks, with the SQL to run, for tables, policies, views and storage.", "url": "https://greenlit.priberry.com/guides/supabase-rls/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/supabase-rls/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-28"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How to check your Supabase RLS before launch", "description": "Row Level Security is the only thing between strangers and your Supabase data. Five checks, with the SQL to run, for tables, policies, views and storage.", "url": "https://greenlit.priberry.com/guides/supabase-rls/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/supabase-rls/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-29"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -36,12 +36,12 @@
   <p class="eyebrow">Guide · Supabase</p>
   <h1>How to check your Supabase RLS before launch</h1>
   <p class="lede">If your app was built with Lovable, Bolt or another AI builder on Supabase, your database key is in your website's JavaScript. That is normal. It also means Row Level Security is the only thing deciding what a stranger can read. Here is how to check it in about ten minutes.</p>
-  <p class="meta">Updated 28 December 2026</p>
+  <p class="meta">Updated 29 December 2026</p>
 
   <h2>Why the key being public is fine, and RLS is not optional</h2>
   <p>Supabase gives your app a public key (the <code>anon</code> or <code>sb_publishable_</code> key). Anyone who opens your site can copy it from the browser and call your database directly, without your app's screens in the way. What they get back is decided by RLS policies on each table.</p>
   <p>A table with RLS turned off is readable and writable by anyone holding that key. A table with RLS on but a policy that says <code>true</code> is the same thing with extra steps.</p>
-  <div class="note"><p>The other key, <code>service_role</code> (or <code>sb_secret_</code>), skips RLS completely. It must never appear in your frontend. If it does, stop reading and <a href="/guides/leaked-api-key/">rotate it now</a>.</p></div>
+  <div class="note"><p>The other key, <code>service_role</code> (or <code>sb_secret_</code>), skips RLS completely. It must never appear in your frontend. If it does, stop reading and <a href="/guides/leaked-api-key/">replace it now</a>. Supabase is <a href="/guides/supabase-new-api-keys/">retiring the older names</a> in 2027; the rules on this page stay the same.</p></div>
 
   <h2>1. Is RLS turned on for every table?</h2>
   <p>In the Supabase dashboard, open <b>Advisors → Security Advisor</b>. A warning that RLS is disabled on a table in <code>public</code> is the most serious thing it can tell you (<a href="/guides/supabase-table-publicly-accessible/">what to do about that warning</a>). The Table Editor also labels these tables "Unrestricted".</p>

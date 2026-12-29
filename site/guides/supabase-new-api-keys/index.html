@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supabase is replacing the anon and service_role keys: how to switch · Greenlit</title>
+<meta name="description" content="Supabase plans to deprecate the anon and service_role keys in early 2027. How to move your app to the new keys without breaking it, step by step.">
+<link rel="canonical" href="https://greenlit.priberry.com/guides/supabase-new-api-keys/">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Greenlit">
+<meta property="og:title" content="Supabase is replacing the anon and service_role keys: how to switch">
+<meta property="og:description" content="What changes, what to do in which order, and the two places where the new keys behave differently.">
+<meta property="og:url" content="https://greenlit.priberry.com/guides/supabase-new-api-keys/">
+<meta property="og:image" content="https://greenlit.priberry.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css?v=0.4.5">
+<link rel="stylesheet" href="/guide.css?v=3">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Supabase is replacing the anon and service_role keys: how to switch", "description": "Supabase plans to deprecate the anon and service_role keys in early 2027. How to move your app to the new keys without breaking it, step by step.", "url": "https://greenlit.priberry.com/guides/supabase-new-api-keys/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/supabase-new-api-keys/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-29"}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="mark" href="/" aria-label="Greenlit home">greenl<span class="i">ı</span>t</a>
+  <nav aria-label="Sections">
+    <a href="/guides/">Guides</a>
+    <a href="/">Check your app</a>
+    <a class="gh" href="https://github.com/priberry-data/greenlitlab">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<article class="guide">
+  <p class="eyebrow">Guide · Supabase</p>
+  <h1>Supabase is replacing the anon and service_role keys: how to switch</h1>
+  <p class="lede">Almost every app built on Supabase uses two keys, called <code>anon</code> and <code>service_role</code>. Supabase says it is deprecating both in early 2027 and has new keys to replace them. Nothing has to break if you make the switch in the right order.</p>
+  <p class="meta">Updated 29 December 2026</p>
+
+  <h2>Do I have to do something today?</h2>
+  <p>Probably not today, but plan it. Supabase's documentation says the old keys go in <a href="https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys">early 2027</a> and gives no exact day. Old and new keys work side by side until you switch the old ones off yourself, and you can switch them back on if you missed something. Do it on a quiet day of your choosing, not on the day something stops.</p>
+  <div class="note"><p>Do it now if your <code>service_role</code> key has ever been in your website's code or in a public repository. That is a leak, and it has <a href="/guides/leaked-api-key/">its own steps</a>.</p></div>
+
+  <h2>Which key replaces which</h2>
+  <ul>
+    <li><b><code>anon</code> becomes the publishable key</b> (<code>sb_publishable_…</code>). It may be in your website. Your <a href="/guides/supabase-rls/">Row Level Security rules</a> decide what it can reach, exactly as before. If a table was open with the old key, it is just as open with the new one.</li>
+    <li><b><code>service_role</code> becomes a secret key</b> (<code>sb_secret_…</code>). It skips every rule, so it belongs only on a server. Supabase refuses it when it comes from a browser, but someone who copies it can use it from anywhere else.</li>
+  </ul>
+  <p>Only the keys change. The database roles with the same names, <code>anon</code>, <code>authenticated</code> and <code>service_role</code>, stay. Leave them as they are in your policies and grants.</p>
+
+  <h2>The order that doesn't break your app</h2>
+  <ol>
+    <li><b>Create the new keys.</b> In Supabase, open Settings → API Keys. Nothing changes for your app yet.</li>
+    <li><b>Put the publishable key in your app</b> in place of the <code>anon</code> key, and publish.</li>
+    <li><b>Put the secret key on your servers</b> in place of <code>service_role</code>. Edge functions already have it, see below.</li>
+    <li><b>Fix the calls that send a key themselves:</b> webhooks, scheduled jobs and SQL that calls a function.</li>
+    <li><b>Look for what you forgot:</b> phone app versions people already have, build scripts, other services you connected. Supabase shows no list of who still uses the old keys.</li>
+    <li><b>Switch the old keys off</b> on the same page. Then use your app: sign in, save something, pay, wait for the next scheduled job. If something fails, switch them back on, fix it and try again.</li>
+  </ol>
+
+  <h2>Trap 1: the key moves to another header</h2>
+  <p>Old code often sends the key as <code>Authorization: Bearer …</code>. The new keys belong in a header called <code>apikey</code>. Sent the old way to an edge function, a new key can come back as <code>Invalid JWT</code>. This catches webhooks and scheduled jobs most often, because nobody looks at them until they stop.</p>
+  <p>For a webhook made in the dashboard, edit its headers: remove <code>Authorization</code>, add <code>apikey</code>. For SQL, keep the key in <a href="https://supabase.com/docs/guides/database/vault">Vault</a>, not in the SQL itself.</p>
+
+  <h2>Trap 2: turning off the gateway check can leave a function open</h2>
+  <p>Edge functions have a setting, <code>verify_jwt</code>, that turns away calls without a valid token. It doesn't understand the new keys, so Supabase tells you to set it to <code>false</code> and check the caller inside the function. If you do the first half and forget the second, anyone on the internet can call that function.</p>
+  <p><b>Add the check first, then change the setting.</b> For a function that a job or another server calls:</p>
+<pre><code>const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!);
+
+Deno.serve(async (req) =&gt; {
+  if (req.headers.get("apikey") !== keys["default"]) {
+    return new Response("Not allowed", { status: 401 });
+  }
+  // the job itself
+  return new Response("Done");
+});</code></pre>
+  <p>For a function your signed-in users call, Supabase's own package does the check for you:</p>
+<pre><code>import { withSupabase } from "npm:@supabase/server@1";
+
+Deno.serve(
+  withSupabase({ auth: "user" }, async (_req, ctx) =&gt; {
+    // ctx.supabase sees only what this user may see
+    return Response.json({ email: ctx.userClaims?.email });
+  })
+);</code></pre>
+  <p>Read the word after <code>auth</code> with care. <code>"user"</code> lets in signed-in users and <code>"secret"</code> lets in your own servers. <code>"publishable"</code> lets in anyone who has opened your site, and <code>"none"</code> lets in everyone. The <code>"user"</code> setting also needs Supabase's newer <a href="https://supabase.com/docs/guides/auth/signing-keys">JWT signing keys</a>: check that your project uses them, or real users will be turned away.</p>
+
+  <h2>A prompt for your AI builder</h2>
+  <p>Paste this into Lovable, Bolt, Cursor or whichever tool you build with. It looks before it changes anything, and leaves the last step to you.</p>
+<button class="copy" type="button" data-copy-target="p1">Copy the prompt</button>
+  <div class="prompt" id="p1">Move this project from Supabase's old API keys to the new ones, without breaking anything that is live. Never print a key's value, and never write a secret key into the code or a migration.
+1. First list every place that uses the anon key or the service_role key: frontend code, server code, edge functions, database webhooks, scheduled jobs, SQL that calls a URL, CI settings and scripts. Show me the list before you change anything.
+2. In the frontend, replace the anon key with the publishable key (sb_publishable_...). A secret key (sb_secret_...) must never go there.
+3. In edge functions, read the secret key with JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!)["default"] instead of SUPABASE_SERVICE_ROLE_KEY. On other servers, read it from a server-side secret.
+4. Wherever a key is sent as "Authorization: Bearer &lt;key&gt;", send the new key in the "apikey" header instead. Leave a signed-in user's own token where it is.
+5. For every edge function, tell me who calls it. If signed-in users do, check the user's token inside the function before anything else. If a job, a webhook or another function does, check the secret key in the apikey header inside the function and answer 401 if it doesn't match. Only turn verify_jwt off for a function after that check is in its code.
+6. For SQL that calls a function, read the key from Supabase Vault when it runs, in a new migration. Tell me which statement to run myself to put the key in Vault.
+Then list what you changed, and anything that still uses an old key. Don't turn off the old keys. I'll do that myself.</div>
+  <p>If your builder runs the database for you and you can't open the project in Supabase's dashboard, you can't make the keys yourself. Ask the builder how and when it will make the switch.</p>
+
+  <h2>Check it from outside</h2>
+  <p>After you publish, look at what visitors really get. Greenlit reads the JavaScript your site sends and tells you if it holds a secret Supabase key, old or new.</p>
+
+  <section class="cta">
+    <h2>Find out what your site gives away</h2>
+    <p>Paste your app's address. Greenlit reads only what any visitor's browser gets, grades it from A to F, and writes a fix prompt for each problem. Free, no sign-up.</p>
+    <a class="go" href="/">Check your app</a>
+  </section>
+
+  <section class="more">
+    <p><b>More guides</b></p>
+    <ul>
+      <li><a href="/guides/leaked-api-key/">I leaked an API key in my frontend. What now?</a></li>
+      <li><a href="/guides/supabase-rls/">How to check your Supabase RLS before launch</a></li>
+      <li><a href="/guides/supabase-functions/">Is your Supabase function still open after revoke?</a></li>
+      <li><a href="/guides/vibe-coding-security-prompt/">Vibe coding security prompt: paste this into Lovable, Bolt or v0</a></li>
+    </ul>
+  </section>
+  <p class="meta">Sources, read on 29 December 2026: Supabase on <a href="https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys">moving to the new keys</a>, <a href="https://supabase.com/docs/guides/getting-started/api-keys">API keys</a> and <a href="https://supabase.com/docs/guides/functions/auth">securing edge functions</a>.</p>
+</article>
+</main>
+
+<footer class="foot wrap">
+  <span class="mark small">greenl<span class="i">ı</span>t</span>
+  <span>Made by <a href="https://priberry.com">Priberry</a>, the crash-test lab for AI agents. Also: <a href="/blockers/">Launch Blockers</a>, the documented leaks, checked before you deploy · <a href="https://priberry.com/rolelock/">Rolelock</a>, can your users raise their own role · <a href="https://priberry.com/meterlock/">Meterlock</a>, can a stranger run up your AI bill · <a href="https://priberry.com/data-map/">Data Map</a>, what personal data does your app hold, and who can read it · <a href="https://priberry.com/package-guard/">Package Guard</a>, is that package real, and is it malware · <a href="https://priberry.com/snapshot/">Snapshot</a>, if your database vanished, could you get it back · <a href="https://crumple.priberry.com">Crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">Tare</a>, what your agent wastes · <a href="https://markos.priberry.com">MarkOS</a>, an AI exec team on your own computer.</span>
+  <span><a href="/">Greenlit</a> · <a href="/blockers/">Launch Blockers</a> · <a href="/blockers/key-panic/">Key Panic</a> · <a href="https://priberry.com/research/">Research</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
+</footer>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a18f85d41ea64b02bb47e6ca80b4f81c"}'></script>
+<script src="/guides/copy.js?v=2" defer></script>
+</body>
+</html>

@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css?v=0.4.5">
 <link rel="stylesheet" href="/guide.css?v=3">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "I leaked an API key in my frontend. What now?", "description": "Anyone can copy a secret key from your website's JavaScript. What to do in the next hour: rotate it, check for abuse, and move the call to a server.", "url": "https://greenlit.priberry.com/guides/leaked-api-key/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/leaked-api-key/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-28"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "I leaked an API key in my frontend. What now?", "description": "Anyone can copy a secret key from your website's JavaScript. What to do in the next hour: rotate it, check for abuse, and move the call to a server.", "url": "https://greenlit.priberry.com/guides/leaked-api-key/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/leaked-api-key/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-29"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -36,7 +36,7 @@
   <p class="eyebrow">Guide · Keys</p>
   <h1>I leaked an API key in my frontend. What now?</h1>
   <p class="lede">Everything in your website's JavaScript is public. If a secret key ended up there, anyone can open the browser's developer tools and copy it, and bots scan for exactly this. Here is what to do, in order.</p>
-  <p class="meta">Updated 28 December 2026</p>
+  <p class="meta">Updated 29 December 2026</p>
 
   <h2>1. Rotate the key first</h2>
   <p>Do this before anything else. Deleting the key from your code does not help: it has already been served to visitors, cached, and possibly copied. The only fix is to make the old key stop working.</p>
@@ -44,7 +44,7 @@
   <ul>
     <li><b>Stripe:</b> Developers → API keys → roll the secret key (<code>sk_live_…</code>) and set the old key to expire <b>now</b>, not later. Also roll any restricted key (<code>rk_live_…</code>) that leaked.</li>
     <li><b>OpenAI, Anthropic, OpenRouter and other AI APIs:</b> create a new key, put it on your server, then delete the leaked one. If you see use you don't recognise, delete the leaked key first.</li>
-    <li><b>Supabase <code>service_role</code> / <code>sb_secret_</code>:</b> in Project Settings → API Keys, create a new secret key, switch your functions to it, then delete the old one. If your project still uses the older <code>service_role</code> key (a long string starting <code>eyJ</code>), create new publishable and secret keys, switch your app and functions to them, then disable the legacy keys on the same page.</li>
+    <li><b>Supabase <code>service_role</code> / <code>sb_secret_</code>:</b> in Project Settings → API Keys, create a new secret key, switch your functions to it, then delete the old one. If your project still uses the older <code>service_role</code> key (a long string starting <code>eyJ</code>), create new publishable and secret keys, switch your app and functions to them, then disable the legacy keys on the same page. <a href="/guides/supabase-new-api-keys/">The switch, step by step</a>.</li>
     <li><b>AWS:</b> deactivate the access key in IAM, then delete it.</li>
   </ul>
 
@@ -93,6 +93,7 @@
       <li><a href="/blockers/simulator/">Watch how a real leak happened, step by step</a></li>
       <li><a href="/guides/lovable-app-security/">Is my Lovable app secure? A checklist before launch</a></li>
       <li><a href="/guides/supabase-rls/">How to check your Supabase RLS before launch</a></li>
+      <li><a href="/guides/supabase-new-api-keys/">Supabase is replacing the anon and service_role keys: how to switch</a></li>
       <li><a href="/guides/vulnerable-nextjs/">“Vulnerable version of Next.js detected”: what to do</a></li>
       <li><a href="/guides/vibe-coding-security-prompt/">Vibe coding security prompt: paste this into Lovable, Bolt or v0</a></li>
     </ul>
