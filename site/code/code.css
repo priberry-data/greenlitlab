@@ -24,3 +24,4 @@
 #report > details { border-top: 1px solid var(--line); padding: 18px 0; }
 .guide #report > details li { font-size: 16px; overflow-wrap: anywhere; }
 @media (max-width: 480px) { .drop { padding: 28px 16px 20px; } .drop button { width: 100%; margin: 0 0 10px; } }
+.pass-on { margin-top: 24px; }

@@ -113,6 +113,15 @@ function copyButton(text, label) {
   };
   return b;
 }
+// The result as plain text, to hand to a teammate or a client.
+function asText(r, title) {
+  const out = [`${title}`, `Checked ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} with Launch Blockers (greenlit.priberry.com/code), ${r.files.toLocaleString("en")} files read.`];
+  r.blocking.forEach((f, i) => out.push("", `${i + 1}. ${f.title}`, `   ${LEVEL[f.severity] ?? ""} · ${f.where}`, ...(f.first ? [`   Do this first: ${f.first}`] : []), `   ${f.why}`, `   Fix prompt: ${f.prompt}`));
+  if (r.other.length) out.push("", "Worth a look, doesn't block:", ...r.other.map((f) => `- ${f.title}${f.where ? ` (${f.where})` : ""}`));
+  if (r.ignored?.length) out.push("", "Ignored in the project's .launch-blockers-ignore file:", ...r.ignored.map((f) => `- ${f.title}: ${f.reason}`));
+  if (r.notChecked.length) out.push("", "What wasn't checked:", ...r.notChecked.map((x) => `- ${x.what}: ${x.how}`));
+  return out.join("\n");
+}
 const LEVEL = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 function show(r) {
   const rank = { critical: 0, high: 1 };
@@ -136,8 +145,12 @@ function show(r) {
   list("Worth a look, doesn't block", r.other.map((f) => el("li", {}, el("b", { textContent: f.title }), ` ${f.where ?? ""}. ${f.why ?? ""}`)));
   list("Ignored in your .launch-blockers-ignore file", (r.ignored ?? []).map((f) => el("li", { textContent: `${f.title}: ${f.reason}` })));
   list("What wasn't checked", r.notChecked.map((x) => el("li", {}, el("b", { textContent: `${x.what}: ` }), x.how)));
-  if (r.status !== "NOT CHECKED")
+  if (r.status !== "NOT CHECKED") {
+    const text = asText(r, title);
+    kids.push(el("div", { class: "fix pass-on" }, el("h3", { textContent: "Pass it on" }), el("p", { textContent: n ? "Copy the whole report for a teammate or client. It says where the holes are, so send it only to people who work on the app." : "Copy the whole report for a teammate or client." }),
+      el("details", {}, el("summary", { textContent: "See the report as text" }), el("pre", { textContent: text })), copyButton(text, "Copy the report")));
     kids.push(el("div", { class: "cta" }, el("h2", { textContent: "Your code changes every day" }), el("p", { textContent: "Your builder can bring a hole back with the next change. Priberry Cloud will run this check on every change in your GitHub project. It opens in 2027; the waitlist is open." }), el("a", { class: "go", href: "https://priberry.com/cloud/", target: "_blank", rel: "noopener", textContent: "Join the waitlist" })));
+  }
   report.replaceChildren(...kids);
   report.hidden = false;
   report.focus({ preventScroll: true });
