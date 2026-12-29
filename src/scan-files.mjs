@@ -694,7 +694,7 @@ const NEVER = "Don't let users change a row that holds their own role, plan, cre
 const MIXED = ["@tanstack/react-start", "@tanstack/start", "@remix-run/node", "@react-router/node", "@sveltejs/kit", "nuxt", "astro", "@solidjs/start", "vinxi", "@builder.io/qwik-city"];
 // Build settings that copy a secret into the website. Vite's "define" and Next.js's "env" put the value wherever browser
 // code uses the name, with no VITE_ or NEXT_PUBLIC_ to give it away; Vite's "envPrefix" opens other names to the browser.
-// Older Google AI Studio apps did this with the Gemini key.
+// Public apps often do this with a Gemini key.
 const BUILD_CONFIG = /(^|\/)(vite|next)\.config\.[cm]?[jt]s$/;
 const PUBLIC_NAME = new RegExp(`(?:^|\\.)${PUBLIC_PREFIX}`);
 // The text between the bracket at "open" and the one that closes it. Quotes are skipped; comments are gone already.
@@ -711,6 +711,7 @@ function insideBrackets(code, open) {
   }
   return "";
 }
+const nameIn = (as) => new RegExp(`(?<![\\w$.])${as.replace(/[.$]/g, "\\$&")}(?![\\w$])`);
 export function builtInSecrets(name, code) {
   const out = [];
   const next = /next\.config/.test(name);
@@ -1029,7 +1030,15 @@ function scanPass(input, opts, doPass) {
     };
     const inside = dir === "." ? list : list.filter((k) => k.startsWith(`${dir}/`));
     if (next) {
-      for (const k of inside) if (isJs.test(k) && !SERVER.test(k) && (/^(src\/)?pages\//.test(path.posix.relative(dir, k)) || /^\s*["']use client["']/m.test(textOf(get(k) ?? "")))) queue.push(k);
+      for (const k of inside) {
+        if (over()) break;
+        if (!isJs.test(k) || SERVER.test(k) || queue.length >= 3000) continue;
+        const v = get(k);
+        if (v == null || sizeOf(v) > BIG) continue;
+        const code = textOf(v);
+        // Next.js takes getServerSideProps and getStaticProps, and what only they import, out of the browser's copy.
+        if (/^\s*["']use client["']/m.test(code) || (/^(src\/)?pages\//.test(path.posix.relative(dir, k)) && !/\bget(?:ServerSide|Static)(?:Props|Paths)\b/.test(code))) queue.push(k);
+      }
     } else if (!mixed) {
       const html = get(at("index.html"));
       if (html != null) for (const m of textOf(html).matchAll(/<script\b[^>]{0,300}?\bsrc\s*=\s*["']([^"'?#]{1,200})/gi)) queue.push(at(m[1].replace(/^\//, "")));
@@ -1748,14 +1757,21 @@ function scanPass(input, opts, doPass) {
     const built = builtInSecrets(config, configCode);
     if (!built.length) continue;
     const loaded = browserCode(config);
+    // One key is often copied under two names: say it once, under a name the browser's code uses if there is one.
+    const usedAs = (b) => b.as && [...loaded.values()].some((t) => nameIn(b.as).test(t));
+    const once = new Map();
     for (const b of built) {
+      const k = b.env ?? `${b.prefix}|${b.as}`;
+      if (!once.has(k) || (!usedAs(once.get(k)) && usedAs(b))) once.set(k, b);
+    }
+    for (const b of once.values()) {
       const cLine = configCode.slice(0, b.index).split("\n").length;
       let use = null, name = b.env;
       for (const [file, text] of loaded) {
         if (b.prefix) {
           for (const m of text.matchAll(/\bimport\.meta\.env\.([A-Z0-9_]{3,80})\b/g)) if (m[1].startsWith(b.prefix) && isSentSecret(m[1])) { use = { file, at: m.index, text }; name = m[1]; break; }
         } else {
-          const at = text.search(new RegExp(`(?<![\\w$.])${b.as.replace(/[.$]/g, "\\$&")}(?![\\w$])`));
+          const at = text.search(nameIn(b.as));
           if (at >= 0) use = { file, at, text };
         }
         if (use) break;
@@ -1767,7 +1783,7 @@ function scanPass(input, opts, doPass) {
       const sure = everything || SENT_SECRET.test(name) || (use && /\bapiKey\s*[:=]|GoogleGenAI|GoogleGenerativeAI|\bopenai\b|\banthropic\b/i.test(use.text));
       const what = everything ? "every setting on the build machine" : name;
       const severity = everything ? (use ? "critical" : "high") : use && sure ? "critical" : "medium";
-      add({ id: `scan:key-in-build:${config}:${b.prefix ?? b.as}`, severity, where: `${config}:${cLine}`, title: everything ? "The build settings copy every environment variable into the website" : use ? `The build settings copy ${name} into the website` : `The build settings would copy ${name} into the website`, why: `The "${setting}" setting in ${config} puts the value of ${what} into the code visitors download, though its name doesn't say so. ${use ? `${spot} uses it, so anyone who opens the app can read it.` : setting === "env" ? "Greenlit didn't find browser code that uses it, but Next.js's own guide says values set this way are always included in what the browser gets." : "Greenlit didn't find browser code that uses it. The first time some does, the value is public."}${!everything && !sure ? " If this key is made for web pages, that's fine." : ""}`, fix: `Take it out of "${setting}" and use the key only in a server function that sends back the result.`, first: use && sure ? "Treat it as leaked if the app has ever been deployed this way: make a new key for your backend, then revoke this one straight away. What uses it stops until the change below is published." : null, prompt: `${config} line ${cLine} uses "${setting}" to copy ${what} into the frontend build${use ? `, and ${spot} uses it` : ""}. Anyone who opens the app can read what is built in that way. Don't show me any value.${!everything && !sure ? " Check first whether this key is made for use in web pages; if it is, tell me and change nothing." : ""} Remove it from "${setting}".${everything ? " If the frontend needs a few harmless settings, name each one instead." : ""} Move every frontend use of the key into a server function that checks the user is signed in (or, if visitors need it without signing in, limits how often it can be called), uses the key itself and sends back only the result. Then build the app and confirm that the key's name and value appear nowhere in the output folder, without printing the value. List the files you changed.` });
+      add({ id: `scan:key-in-build:${config}:${b.prefix ?? b.as}`, severity, where: `${config}:${cLine}`, title: everything ? "The build settings copy every environment variable into the website" : use ? `The build settings copy ${name} into the website` : `The build settings would copy ${name} into the website`, why: `The "${setting}" setting in ${config} puts the value of ${what} into the code visitors download, though its name doesn't say so. ${use ? `${spot} uses it, so anyone who opens the app can read it.` : "Greenlit didn't find browser code that uses it. The first time some does, the value is public."}${!everything && !sure ? " If this key is made for web pages, that's fine." : ""}`, fix: `Take it out of "${setting}" and use the key only in a server function that sends back the result.`, first: use && sure ? "Treat it as leaked if the app has ever been deployed this way: make a new key for your backend, then revoke this one straight away. What uses it stops until the change below is published." : null, prompt: `${config} line ${cLine} uses "${setting}" to copy ${what} into the frontend build${use ? `, and ${spot} uses it` : ""}. Anyone who opens the app can read what is built in that way. Don't show me any value.${!everything && !sure ? " Check first whether this key is made for use in web pages; if it is, tell me and change nothing." : ""} Remove it from "${setting}".${everything ? " If the frontend needs a few harmless settings, name each one instead." : ""} Move every frontend use of the key into a server function that checks the user is signed in (or, if visitors need it without signing in, limits how often it can be called), uses the key itself and sends back only the result. Then build the app and confirm that the key's name and value appear nowhere in the output folder, without printing the value. List the files you changed.` });
     }
   }
   if (keyFiles.length) {

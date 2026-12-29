@@ -10,7 +10,7 @@ Supabase plans to deprecate its `anon` and `service_role` keys in early 2027. Th
 - **A server function that sends a secret back to its caller is found** (`Response.json({ key: Deno.env.get("OPENAI_API_KEY") })`). AI builders
   write these so the page can call a provider itself; whoever calls the function gets the key. New rule: `scan:key-returned`.
 - **Build settings that copy a secret into the website are found**: `define` and `envPrefix` in a Vite config, `env` in a Next.js config. The name
-  gives nothing away there, and older Google AI Studio apps did it with the Gemini key. Critical when code the browser loads uses the key, a
+  gives nothing away there, and public apps do it with their Gemini key. Critical when code the browser loads uses the key, a
   warning when nothing does yet. New rule: `scan:key-in-build`.
 - **Browser code that uses a secret key's variable is found under its new names too** (`SUPABASE_SECRET_KEY`, `SUPABASE_SECRET_KEYS`).
 - **Fixed: a function with `verify_jwt = false` was called open when Supabase's own wrapper checks the caller**, or when it compares a key from
