@@ -690,6 +690,57 @@ const NEW_RECORD = "If records aren't stored under the user's id, check newData 
 const NEVER = "Don't let users change a row that holds their own role, plan, credits, balance or payments, or add one that sets them: only the server should write those.";
 
 // Code that runs in the visitor's browser, judged by where it lives and what it says about itself.
+// Frameworks that keep server and browser code side by side in one build.
+const MIXED = ["@tanstack/react-start", "@tanstack/start", "@remix-run/node", "@react-router/node", "@sveltejs/kit", "nuxt", "astro", "@solidjs/start", "vinxi", "@builder.io/qwik-city"];
+// Build settings that copy a secret into the website. Vite's "define" and Next.js's "env" put the value wherever browser
+// code uses the name, with no VITE_ or NEXT_PUBLIC_ to give it away; Vite's "envPrefix" opens other names to the browser.
+// Older Google AI Studio apps did this with the Gemini key.
+const BUILD_CONFIG = /(^|\/)(vite|next)\.config\.[cm]?[jt]s$/;
+const PUBLIC_NAME = new RegExp(`(?:^|\\.)${PUBLIC_PREFIX}`);
+// The text between the bracket at "open" and the one that closes it. Quotes are skipped; comments are gone already.
+function insideBrackets(code, open) {
+  let depth = 0, quote = null;
+  for (let k = open; k < code.length && k - open < 6000; k++) {
+    const c = code[k];
+    if (quote) {
+      if (c === "\\") k++;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "{" || c === "[" || c === "(") depth++;
+    else if ((c === "}" || c === "]" || c === ")") && --depth === 0) return code.slice(open + 1, k);
+  }
+  return "";
+}
+export function builtInSecrets(name, code) {
+  const out = [];
+  const next = /next\.config/.test(name);
+  const key = next ? /(?<![\w$.])env\s{0,20}:\s{0,20}\{/g : /(?<![\w$.])define\s{0,20}:\s{0,20}\{/g;
+  // loadEnv(mode, dir, "") reads every setting; with fewer arguments it reads only the public ones.
+  const all = /\bloadEnv\s*\([^;]{0,200}?,\s*["'`]{2}\s*\)/.test(code);
+  let n = 0;
+  for (const m of code.matchAll(key)) {
+    if (++n > 20) break;
+    const at = m.index + m[0].length - 1, body = insideBrackets(code, at);
+    for (const e of body.matchAll(/(?:["'`]([\w.$]{1,100})["'`]|(?<![\w$.'"`])([A-Za-z_$][\w$]{0,100}))\s{0,20}:\s{0,20}([^,\n]{1,300})/g)) {
+      const as = e[1] ?? e[2], value = e[3], where = at + 1 + e.index;
+      if (PUBLIC_NAME.test(as)) continue; // found by its name elsewhere
+      if (!next && /^(process\.env|import\.meta\.env)$/.test(as)) {
+        if (/^(?:JSON\s*\.\s*stringify\(\s*)?(?:\{\s*\.\.\.\s*)?process\s*\.\s*env\b(?!\s*[.[])/.test(value) || (all && /^(?:JSON\s*\.\s*stringify\(\s*)?(?:\{\s*\.\.\.\s*)?\w*env\w*\s*(?:[)}]|$)/i.test(value))) out.push({ as, env: null, index: where });
+        continue;
+      }
+      const read = value.match(/(?:process\s*\.\s*env|(?<![\w$.])\w*[eE]nv\w*)\s*(?:\.\s*([A-Z0-9_]{3,80})\b|\[\s*["'`]([A-Z0-9_]{3,80})["'`]\s*\])/);
+      const env = read?.[1] ?? read?.[2];
+      // !!env.KEY, Boolean(env.KEY) and env.KEY ? 1 : 0 say only whether it is there.
+      if (!env || PUBLIC_NAME.test(env) || /^(?:JSON\s*\.\s*stringify\(\s*)?(?:!|Boolean\()|\?(?![?.])|[!=]==?/.test(value) || !isSentSecret(env)) continue;
+      out.push({ as: next && !as.includes(".") ? `process.env.${as}` : as, env, index: where });
+    }
+  }
+  if (!next)
+    for (const m of code.matchAll(/(?<![\w$.])envPrefix\s{0,20}:\s{0,20}(?:\[([^\]]{0,400})\]|(["'`][^"'`\n]{0,80}["'`]))/g))
+      for (const x of (m[1] ?? m[2]).matchAll(/["'`]([A-Z0-9_]{2,60})["'`]/g)) if (!PUBLIC_NAME.test(x[1])) out.push({ prefix: x[1], index: m.index });
+  return out;
+}
+
 function clientSide(name, text, project) {
   if (/(^|\/)(api|server|backend|functions|netlify\/functions|supabase\/functions|scripts|workers?|cron|jobs|lib\/server|routes\/api|app\/api|pages\/api)\//.test(name)) return false;
   if (/(^|\/)(route|middleware|\+server|\+page\.server|\+layout\.server|server)\.[jt]s$|\.(server|nitro|worker|cron|edge)\.[jt]sx?$/.test(name)) return false;
@@ -930,7 +981,7 @@ function scanPass(input, opts, doPass) {
   } catch {}
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const project = {
-    spa: !["@tanstack/react-start", "@tanstack/start", "@remix-run/node", "@react-router/node", "@sveltejs/kit", "nuxt", "astro", "@solidjs/start", "vinxi", "@builder.io/qwik-city"].some((d) => d in deps) && !exists("next.config.js") && !exists("next.config.mjs") && !exists("next.config.ts") && (["vite.config.ts", "vite.config.js", "vite.config.mjs"].some(exists) || "react-scripts" in deps || "expo" in deps),
+    spa: !MIXED.some((d) => d in deps) && !exists("next.config.js") && !exists("next.config.mjs") && !exists("next.config.ts") && (["vite.config.ts", "vite.config.js", "vite.config.mjs"].some(exists) || "react-scripts" in deps || "expo" in deps),
     gemini: "@google/generative-ai" in deps || "@google/genai" in deps,
   };
   let usesSupabase = exists("supabase") || Object.keys(deps).some((d) => d.startsWith("@supabase/"));
@@ -959,6 +1010,47 @@ function scanPass(input, opts, doPass) {
   const views = new Map(); // view -> { where, invoker, auth, revoked }
   const functions = new FunctionAccess();
   const keyFiles = [];
+  const buildConfigs = [];
+  // The files a browser loads, found by following imports from where the app starts: file -> code. Files that say they
+  // run on a server are left out, and in a framework that mixes the two, only files marked "use client" are a start.
+  const browserCode = (config) => {
+    const dir = path.posix.dirname(config), at = (p) => path.posix.normalize(path.posix.join(dir, p));
+    const isJs = /\.([cm]?[jt]sx?|vue|svelte)$/, next = /next\.config/.test(config);
+    const SERVER = /(^|\/)(pages\/api|app\/api|supabase\/functions|server)\/|(^|\/)(route|middleware|proxy)\.[jt]s$|\.server\.[jt]sx?$/;
+    let mixed = false;
+    try {
+      const own = JSON.parse(textOf(get(at("package.json")) ?? "{}"));
+      mixed = MIXED.some((d) => d in { ...own.dependencies, ...own.devDependencies });
+    } catch {}
+    const seen = new Map(), queue = [];
+    const read = (f) => {
+      const v = get(f);
+      return v == null || sizeOf(v) > BIG ? null : jsNoComments(textOf(v));
+    };
+    const inside = dir === "." ? list : list.filter((k) => k.startsWith(`${dir}/`));
+    if (next) {
+      for (const k of inside) if (isJs.test(k) && !SERVER.test(k) && (/^(src\/)?pages\//.test(path.posix.relative(dir, k)) || /^\s*["']use client["']/m.test(textOf(get(k) ?? "")))) queue.push(k);
+    } else if (!mixed) {
+      const html = get(at("index.html"));
+      if (html != null) for (const m of textOf(html).matchAll(/<script\b[^>]{0,300}?\bsrc\s*=\s*["']([^"'?#]{1,200})/gi)) queue.push(at(m[1].replace(/^\//, "")));
+      if (!queue.length) for (const d of ["src/", ""]) for (const n of ["main", "index", "App"]) for (const x of ["tsx", "ts", "jsx", "js"]) queue.push(at(`${d}${n}.${x}`));
+    }
+    while (queue.length && seen.size < 3000 && !over()) {
+      const f = queue.pop();
+      if (seen.has(f) || !isJs.test(f) || SERVER.test(f)) continue;
+      const code = read(f);
+      if (code == null || /^\s*["']use server["']|["']server-only["']/m.test(code)) continue;
+      seen.set(f, code);
+      for (const m of code.matchAll(/(?:\bfrom|\bimport|\brequire)\s{0,5}\(?\s{0,5}["']([^"'\n]{1,300})["']/g)) {
+        const bases = m[1].startsWith(".") ? [path.posix.join(path.posix.dirname(f), m[1])] : /^[@~]\//.test(m[1]) ? [at(`src/${m[1].slice(2)}`), at(m[1].slice(2))] : m[1].startsWith("/") ? [at(m[1].slice(1))] : /^src\//.test(m[1]) ? [at(m[1])] : [];
+        for (const base of bases) {
+          const hit = [base, ...["tsx", "ts", "jsx", "js", "mjs", "vue", "svelte"].flatMap((x) => [`${base}.${x}`, `${base}/index.${x}`]), base.replace(/\.js$/, ".ts"), base.replace(/\.jsx?$/, ".tsx")].find((p) => isJs.test(p) && files.has(p));
+          if (hit) { queue.push(hit); break; }
+        }
+      }
+    }
+    return seen;
+  };
 
   // A folder of SQL written for MySQL or SQLite: one file with their syntax marks the whole folder.
   const notPgDirs = new Map();
@@ -1088,6 +1180,7 @@ function scanPass(input, opts, doPass) {
         if (uses.length < 50) uses.push({ at: `${name}:${lineAt(m.index)}`, does: m[2] });
         pageUse.set(ident(m[1]), uses);
       }
+    if (!sample && buildConfigs.length < 20 && BUILD_CONFIG.test(name)) buildConfigs.push({ config: name, code });
     // A function that hands a secret to whoever calls it. One that asks its caller for a secret first is left alone.
     if (!sample && /\.(js|jsx|ts|tsx|mjs|cjs)$/.test(name)) {
       const sent = returnedSecret(code);
@@ -1649,6 +1742,34 @@ function scanPass(input, opts, doPass) {
   }
 
   // Firebase/Google keys in browser code that may now call Gemini.
+  // Secrets the build settings copy into the website: is the name used in code the browser really loads?
+  for (const { config, code: configCode } of buildConfigs) {
+    if (over()) break;
+    const built = builtInSecrets(config, configCode);
+    if (!built.length) continue;
+    const loaded = browserCode(config);
+    for (const b of built) {
+      const cLine = configCode.slice(0, b.index).split("\n").length;
+      let use = null, name = b.env;
+      for (const [file, text] of loaded) {
+        if (b.prefix) {
+          for (const m of text.matchAll(/\bimport\.meta\.env\.([A-Z0-9_]{3,80})\b/g)) if (m[1].startsWith(b.prefix) && isSentSecret(m[1])) { use = { file, at: m.index, text }; name = m[1]; break; }
+        } else {
+          const at = text.search(new RegExp(`(?<![\\w$.])${b.as.replace(/[.$]/g, "\\$&")}(?![\\w$])`));
+          if (at >= 0) use = { file, at, text };
+        }
+        if (use) break;
+      }
+      if (b.prefix && !use) continue;
+      const setting = b.prefix ? "envPrefix" : /next\.config/.test(config) ? "env" : "define";
+      const spot = use && `${use.file}:${use.text.slice(0, use.at).split("\n").length}`;
+      const everything = !b.prefix && !b.env;
+      const sure = everything || SENT_SECRET.test(name) || (use && /\bapiKey\s*[:=]|GoogleGenAI|GoogleGenerativeAI|\bopenai\b|\banthropic\b/i.test(use.text));
+      const what = everything ? "every setting on the build machine" : name;
+      const severity = everything ? (use ? "critical" : "high") : use && sure ? "critical" : "medium";
+      add({ id: `scan:key-in-build:${config}:${b.prefix ?? b.as}`, severity, where: `${config}:${cLine}`, title: everything ? "The build settings copy every environment variable into the website" : use ? `The build settings copy ${name} into the website` : `The build settings would copy ${name} into the website`, why: `The "${setting}" setting in ${config} puts the value of ${what} into the code visitors download, though its name doesn't say so. ${use ? `${spot} uses it, so anyone who opens the app can read it.` : setting === "env" ? "Greenlit didn't find browser code that uses it, but Next.js's own guide says values set this way are always included in what the browser gets." : "Greenlit didn't find browser code that uses it. The first time some does, the value is public."}${!everything && !sure ? " If this key is made for web pages, that's fine." : ""}`, fix: `Take it out of "${setting}" and use the key only in a server function that sends back the result.`, first: use && sure ? "Treat it as leaked if the app has ever been deployed this way: make a new key for your backend, then revoke this one straight away. What uses it stops until the change below is published." : null, prompt: `${config} line ${cLine} uses "${setting}" to copy ${what} into the frontend build${use ? `, and ${spot} uses it` : ""}. Anyone who opens the app can read what is built in that way. Don't show me any value.${!everything && !sure ? " Check first whether this key is made for use in web pages; if it is, tell me and change nothing." : ""} Remove it from "${setting}".${everything ? " If the frontend needs a few harmless settings, name each one instead." : ""} Move every frontend use of the key into a server function that checks the user is signed in (or, if visitors need it without signing in, limits how often it can be called), uses the key itself and sends back only the result. Then build the app and confirm that the key's name and value appear nowhere in the output folder, without printing the value. List the files you changed.` });
+    }
+  }
   if (keyFiles.length) {
     const k = keyFiles.find((x) => x.client) ?? keyFiles[0];
     add({ id: `scan:google-key:${k.name}`, severity: project.gemini && k.client ? "high" : "low", where: `${k.name}:${k.line}`, title: project.gemini && k.client ? "A Google API key in browser code, in a project that uses Gemini" : "A Google API key is in the code: make sure it can't call Gemini", why: "Google API keys (AIza…) used to be safe to publish, for Firebase or Maps. Since Gemini, the same key can call the Gemini API if the Generative Language API is switched on in its project, and run up your bill. Truffle Security found 2,863 live keys like this.", fix: "Restrict the key to the APIs and websites it needs, and keep Gemini calls on a server with its own key. If it is your Firebase key, keep the Identity Toolkit API and the Token Service API allowed, or sign-in stops.", first: null, prompt: `My code has a Google API key (AIza…) at ${k.name}:${k.line}. Don't show me the value. Tell me how to check in Google Cloud whether this key can call the Generative Language (Gemini) API, how to restrict it to only the APIs and websites it needs (if it is my Firebase key, the Identity Toolkit API and Token Service API must stay allowed, or sign-in stops, and I should test signing in afterwards), and, if the app calls Gemini, move those calls into a server route with a separate key kept in a server-side secret.` });
