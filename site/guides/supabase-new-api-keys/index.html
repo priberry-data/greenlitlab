@@ -39,7 +39,7 @@
   <p class="meta">Updated 29 December 2026</p>
 
   <h2>Do I have to do something today?</h2>
-  <p>Probably not today, but plan it. Supabase's documentation says the old keys go in <a href="https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys">early 2027</a> and gives no exact day. Old and new keys work side by side until you switch the old ones off yourself, and you can switch them back on if you missed something. Do it on a quiet day of your choosing, not on the day something stops.</p>
+  <p>Probably not today, but plan it. Supabase's documentation says the old keys go in <a href="https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys">early 2027</a> and gives no exact day. As of 29 December 2026, old and new keys work side by side until you switch the old ones off, and you can switch them back on if you missed something. That can change, so check Supabase's page before you rely on it. Do it on a quiet day of your choosing, not on the day something stops.</p>
   <div class="note"><p>Do it now if your <code>service_role</code> key has ever been in your website's code or in a public repository. That is a leak, and it has <a href="/guides/leaked-api-key/">its own steps</a>.</p></div>
 
   <h2>Which key replaces which</h2>
@@ -52,29 +52,32 @@
   <h2>The order that doesn't break your app</h2>
   <ol>
     <li><b>Create the new keys.</b> In Supabase, open Settings → API Keys. Nothing changes for your app yet.</li>
-    <li><b>Put the publishable key in your app</b> in place of the <code>anon</code> key, and publish.</li>
+    <li><b>Put the publishable key in your app</b> in place of the <code>anon</code> key, and publish. Open the site signed out and signed in, and check that both work.</li>
     <li><b>Put the secret key on your servers</b> in place of <code>service_role</code>. Edge functions already have it, see below.</li>
-    <li><b>Fix the calls that send a key themselves:</b> webhooks, scheduled jobs and SQL that calls a function.</li>
+    <li><b>Fix the calls that send a key themselves:</b> webhooks, scheduled jobs and SQL that calls a function. Change the function first so that it takes both keys (trap 2 shows how), then the caller.</li>
     <li><b>Look for what you forgot:</b> phone app versions people already have, build scripts, other services you connected. Supabase shows no list of who still uses the old keys.</li>
     <li><b>Switch the old keys off</b> on the same page. Then use your app: sign in, save something, pay, wait for the next scheduled job. If something fails, switch them back on, fix it and try again.</li>
   </ol>
 
   <h2>Trap 1: the key moves to another header</h2>
-  <p>Old code often sends the key as <code>Authorization: Bearer …</code>. The new keys belong in a header called <code>apikey</code>. Sent the old way to an edge function, a new key can come back as <code>Invalid JWT</code>. This catches webhooks and scheduled jobs most often, because nobody looks at them until they stop.</p>
+  <p>Old code often sends the key as <code>Authorization: Bearer …</code>. The new keys belong in a header called <code>apikey</code>. Supabase's docs say a new key sent the old way to an edge function can be refused as <code>Invalid JWT</code>. This catches webhooks and scheduled jobs most often, because nobody looks at them until they stop.</p>
   <p>For a webhook made in the dashboard, edit its headers: remove <code>Authorization</code>, add <code>apikey</code>. For SQL, keep the key in <a href="https://supabase.com/docs/guides/database/vault">Vault</a>, not in the SQL itself.</p>
 
   <h2>Trap 2: turning off the gateway check can leave a function open</h2>
-  <p>Edge functions have a setting, <code>verify_jwt</code>, that turns away calls without a valid token. It doesn't understand the new keys, so Supabase tells you to set it to <code>false</code> and check the caller inside the function. If you do the first half and forget the second, anyone on the internet can call that function.</p>
-  <p><b>Add the check first, then change the setting.</b> For a function that a job or another server calls:</p>
-<pre><code>const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!);
+  <p>Edge functions have a setting, <code>verify_jwt</code>, that turns away calls without a valid token. It wasn't made for the new keys, so Supabase's docs tell you to set it to <code>false</code> and check the caller inside the function. If you do the first half and forget the second, anyone on the internet can call that function.</p>
+  <p><b>Add the check first, then change the setting.</b> For a function that a job or another server calls, take both keys during the switch. Then nothing stops while you change the callers one by one:</p>
+<pre><code>const newKey = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}")["default"];
+const oldKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
 Deno.serve(async (req) =&gt; {
-  if (req.headers.get("apikey") !== keys["default"]) {
-    return new Response("Not allowed", { status: 401 });
-  }
+  const notNew = !newKey || req.headers.get("apikey") !== newKey;
+  const notOld = !oldKey || req.headers.get("Authorization") !== `Bearer ${oldKey}`;
+  if (notNew &amp;&amp; notOld) return new Response("Not allowed", { status: 401 });
+
   // the job itself
   return new Response("Done");
 });</code></pre>
+  <p>When every caller sends the new key, delete the two lines about the old one, so that the check becomes <code>if (notNew)</code>.</p>
   <p>For a function your signed-in users call, Supabase's own package does the check for you:</p>
 <pre><code>import { withSupabase } from "npm:@supabase/server@1";
 
@@ -94,7 +97,7 @@ Deno.serve(
 2. In the frontend, replace the anon key with the publishable key (sb_publishable_...). A secret key (sb_secret_...) must never go there.
 3. In edge functions, read the secret key with JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!)["default"] instead of SUPABASE_SERVICE_ROLE_KEY. On other servers, read it from a server-side secret.
 4. Wherever a key is sent as "Authorization: Bearer &lt;key&gt;", send the new key in the "apikey" header instead. Leave a signed-in user's own token where it is.
-5. For every edge function, tell me who calls it. If signed-in users do, check the user's token inside the function before anything else. If a job, a webhook or another function does, check the secret key in the apikey header inside the function and answer 401 if it doesn't match. Only turn verify_jwt off for a function after that check is in its code.
+5. For every edge function, tell me who calls it. If signed-in users do, check the user's token inside the function before anything else. If a job, a webhook or another function does, check inside the function that it sends either the new secret key in the apikey header or, for now, the old service_role key as Authorization: Bearer, and answer 401 to everyone else. A key that isn't set must never match. Callers you can't see or change, such as webhooks and scheduled jobs made in the Supabase dashboard, must keep working: list them for me with what I have to change in each. Only turn verify_jwt off for a function after that check is in its code.
 6. For SQL that calls a function, read the key from Supabase Vault when it runs, in a new migration. Tell me which statement to run myself to put the key in Vault.
 Then list what you changed, and anything that still uses an old key. Don't turn off the old keys. I'll do that myself.</div>
   <p>If your builder runs the database for you and you can't open the project in Supabase's dashboard, you can't make the keys yourself. Ask the builder how and when it will make the switch.</p>
