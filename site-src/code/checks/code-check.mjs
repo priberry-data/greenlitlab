@@ -66,6 +66,18 @@ test("the second check says what the released Rolelock says", async () => {
   const mine = await E.roles(list(app));
   assert.ok(mine.findings.some((f) => /raise their own role/.test(f.title)));
 });
+test("a table made in the dashboard is said to be missing from the files", async () => {
+  const r = await E.roles(list({ "supabase/migrations/20260101000000_a.sql": "alter table public.somewhere add column role text;" }));
+  assert.equal(r.verdict, "NOT CHECKED");
+  assert.match(r.notChecked[0].how, /dashboard/);
+});
+test("which findings block is Rolelock's own rule", () => {
+  const f = (severity, confidence) => ({ id: `${severity}${confidence}`, check: "b", title: "t", severity, confidence, where: "a.sql:1", why: "", prompt: "", gaps: ["a gap"], assumptions: ["an assumption"] });
+  const r = E.forPage({ version: "0", verdict: "BLOCKED", findings: [f("high", "likely"), f("critical", "confirmed"), f("high", "possible"), f("medium", "likely")], notChecked: [], touchPoints: [], ignored: [], notVisible: ["Whether these migrations are applied: x", "Client-side code"] });
+  assert.deepEqual(r.findings.map((x) => x.blocks), [true, true, false, false]);
+  assert.deepEqual(r.findings[0].gaps, ["a gap", "an assumption"]);
+  assert.equal(r.unseen.length, 1);
+});
 test("the second check never says all clear when it couldn't read something", async () => {
   assert.equal(await E.roles(list({ "src/a.ts": "" })), null, "no Supabase folder: nothing is said");
   assert.equal((await E.roles(list({ "supabase/readme.md": "notes" }))).empty, true);

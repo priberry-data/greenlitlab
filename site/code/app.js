@@ -70,7 +70,7 @@ function start() {
   return w;
 }
 function startRoles() {
-  const w = new Worker("/code/roles.js?v=abf1661551", { type: "module" });
+  const w = new Worker("/code/roles.js?v=08968c74a9", { type: "module" });
   w.onmessage = ({ data }) => data.id === job && showRoles(data.roles);
   w.onerror = stopRoles;
   return w;
@@ -154,7 +154,7 @@ function titleOf(r, roles) {
   if (n) return `${plural(n, "thing")} to fix before you launch`;
   const look = roles?.findings?.length ?? 0;
   if (look && r.status === "CLEAR") return `${plural(look, "thing")} to check before you launch`;
-  return r.status === "NOT CHECKED" ? "This project couldn't be checked" : roles === undefined ? "Nothing found so far" : roles?.stopped ? "Nothing found, but one check didn't finish" : "Nothing here blocks a launch";
+  return r.status === "NOT CHECKED" ? "This project couldn't be checked" : roles === undefined ? "Nothing found so far" : roles?.verdict === "NOT CHECKED" ? (roles.stopped ? "Nothing found, but one check didn't finish" : roles.empty ? "Nothing found, but your database isn't in these files" : "Nothing found, but some of it couldn't be read") : "Nothing here blocks a launch";
 }
 const leftOut = (r, roles) => r.notChecked.filter((x) => !(DONE(roles) && x.pattern === "raise-own-role"));
 // The result as plain text, to hand to a teammate or a client.
@@ -169,7 +169,7 @@ function asText(r, roles) {
   }
   const ignored = [...(r.ignored ?? []), ...(roles?.ignored ?? [])];
   if (ignored.length) out.push("", "Ignored in the project's .launch-blockers-ignore file:", ...ignored.map((f) => `- ${f.title}: ${f.reason}`));
-  const rest = leftOut(r, roles).map((x) => `- ${x.what}: ${x.how}`).concat((roles?.notChecked ?? []).map((x) => `- ${x.what}${x.where ? ` (${x.where})` : ""}${x.how ? `: ${x.how}` : ""}`));
+  const rest = leftOut(r, roles).map((x) => `- ${x.what}: ${x.how}`).concat((roles?.unseen ?? []).map((t) => `- ${t}`)).concat((roles?.notChecked ?? []).map((x) => `- ${x.what}${x.where ? ` (${x.where})` : ""}${x.how ? `: ${x.how}` : ""}`));
   if (rest.length) out.push("", "What wasn't checked:", ...rest);
   return out.join("\n");
 }
@@ -179,7 +179,8 @@ function card(f) {
     el("h3", { textContent: f.title }),
     el("p", { class: "where", textContent: `${LEVEL[f.severity] ?? ""} · ${f.where}` }),
     f.first ? el("p", {}, el("b", { textContent: "Do this first: " }), f.first) : null,
-    el("p", { textContent: f.why }), more, copyButton(f.prompt, "Copy the fix prompt"),
+    el("p", { textContent: f.why }),
+    ...(f.gaps ?? []).map((g) => el("p", { class: "gap", textContent: g })), more, copyButton(f.prompt, "Copy the fix prompt"),
     f.replay && /^https:\/\/greenlit\.priberry\.com\//.test(f.replay) ? el("a", { href: f.replay, target: "_blank", rel: "noopener", textContent: "Watch how this leak happens" }) : null);
 }
 const list = (name, items) => (items.length ? el("details", {}, el("summary", { textContent: `${name} (${items.length})` }), el("ul", {}, ...items)) : null);
@@ -187,7 +188,7 @@ const line = (what, where, how) => el("li", {}, el("b", { textContent: what }), 
 
 // The report on screen, and the second check's answer if it came first.
 let current = null, early;
-const verdictClass = (r, roles) => `verdict ${blockers(r, roles).length ? "BLOCKED" : (roles === undefined || roles?.stopped || roles?.findings?.length) && r.status === "CLEAR" ? "NOT" : r.status.split(" ")[0]}`;
+const verdictClass = (r, roles) => `verdict ${blockers(r, roles).length ? "BLOCKED" : (roles === undefined || roles?.verdict === "NOT CHECKED" || roles?.findings?.length) && r.status === "CLEAR" ? "NOT" : r.status.split(" ")[0]}`;
 function show(r) {
   const rank = { critical: 0, high: 1 };
   r.blocking.sort((a, b) => (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2));
@@ -231,7 +232,7 @@ function fill(added = false) {
   parts.rest.replaceChildren(...[
     list("Worth a look, doesn't block", r.other.map((f) => el("li", {}, el("b", { textContent: f.title }), ` ${f.where ?? ""}. ${f.why ?? ""}`))),
     list("Ignored in your .launch-blockers-ignore file", [...(r.ignored ?? []), ...(roles?.ignored ?? [])].map((f) => el("li", { textContent: `${f.title}: ${f.reason}` }))),
-    list("What wasn't checked", leftOut(r, roles).map((x) => el("li", {}, el("b", { textContent: `${x.what}: ` }), x.how))),
+    list("What wasn't checked", [...leftOut(r, roles).map((x) => el("li", {}, el("b", { textContent: `${x.what}: ` }), x.how)), ...(roles?.unseen ?? []).map((t) => el("li", { textContent: t }))]),
   ].filter(Boolean));
   if (!ran || roles === undefined) return;
   const text = asText(r, roles);

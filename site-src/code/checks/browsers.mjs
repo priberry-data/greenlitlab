@@ -60,8 +60,9 @@ const steps = {
     await page.setViewportSize({ width: 360, height: 740 });
     await page.setInputFiles("#zip", { name: "my-app-main.zip", mimeType: "application/zip", buffer: github });
     await verdict(page);
-    // The window grows with content that is too wide, so the page is compared with the size that was set.
-    assert.equal(await page.evaluate(() => (document.querySelectorAll("details").forEach((d) => (d.open = true)), document.documentElement.scrollWidth)), 360);
+    // The window itself grows with content that is too wide, so it has to be the size that was set, too.
+    assert.ok(await page.evaluate(() => innerWidth) <= 360);
+    assert.equal(await page.evaluate(() => (document.querySelectorAll("details").forEach((d) => (d.open = true)), document.documentElement.scrollWidth - document.documentElement.clientWidth)), 0);
   },
 };
 
