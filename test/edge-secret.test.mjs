@@ -27,3 +27,39 @@ test("still high: no refusal, a mode switch, the public key, a presence check, a
     `const key = Deno.env.get("OPENAI_API_KEY");\nDeno.serve(async (req) => { const r = await ask(key); if (r.status !== 200) return new Response(req.headers.get("origin")); return r; });`,
   ]) assert.equal(flagged(c), "high", c);
 });
+
+// Supabase's new keys: the secret ones arrive as one JSON value, and its own wrapper can do the check.
+const NEW = (get, check) => `const keys = ${get};\nDeno.serve(async (req) => {\n  const sent = req.headers.get("apikey");\n  ${check}\n  return new Response("ok");\n});`;
+const ENV = 'JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!)';
+
+test("a function that compares the new secret key is a low note", () => {
+  for (const c of [
+    NEW(ENV, 'if (sent !== keys["default"]) return new Response("no", { status: 401 });'),
+    NEW(ENV, 'if (sent !== keys.default) return new Response("no", { status: 401 });'),
+    NEW(`${ENV}["default"]`, 'if (keys !== sent) return new Response("no", { status: 401 });'),
+    NEW(`${ENV}.default`, 'if (!sent || sent !== keys) return new Response("no", { status: 401 });'),
+  ]) assert.equal(flagged(c), "low", c);
+  for (const c of [
+    NEW(ENV.replace("SECRET", "PUBLISHABLE"), 'if (sent !== keys["default"]) return new Response("no", { status: 401 });'),
+    NEW(ENV, 'const auto = sent === keys["default"];'),
+    NEW(ENV, 'if (keys.default.length !== 40) console.log(sent);'),
+  ]) assert.equal(flagged(c), "high", c);
+});
+
+const sdk = (cfg, from = "npm:@supabase/server@1") => `import { withSupabase } from "${from}";\nexport default {\n  fetch: withSupabase(${cfg}, async (req, ctx) => new Response("ok")),\n};`;
+
+test("Supabase's own sign-in wrapper counts, by what its settings say", () => {
+  for (const c of ['{ auth: "user" }', "{ auth: 'user', cors: true }", "{}", "{ cors: false }", '{ auth: "user", cors: { headers: { "x-a": f("b") } } }', '{ cors: { ...base }, auth: "user" }', '{ auth: ["user", "secret:jobs"] }', '{ allow: "user" }']) assert.equal(flagged(sdk(c)), undefined, c);
+  assert.equal(flagged(sdk('{ auth: "user" }').replace("export default {\n  fetch: ", "Deno.serve(").replace(",\n};", ");")), undefined);
+  for (const c of ['{ auth: "secret" }', '{ auth: "secret:jobs" }', '{ auth: ["secret:a", "secret:b"] }']) assert.equal(flagged(sdk(c)), "low", c);
+  for (const c of ['{ auth: "none" }', '{ auth: "publishable" }', '{ auth: ["user", "none"] }', '{ auth: ["user", "publishable:web"] }', "{ auth: mode }", "{ auth }", "{ ...settings }", '{ auth: "user", ...settings }', "settings", '{ cors: { a: 1 }, auth: "none" }', '{ auth: pick({ auth: "user" }) }', '{ auth: on ? "user" : "none" }', '{ ["auth"]: "none" }', '{ auth: "user", auth: "none" }', '{ auth: [] }']) assert.equal(flagged(sdk(c)), "high", c);
+});
+
+test("a wrapper of that name from anywhere else, one open wrapper beside a closed one, or only a comment, isn't a check", () => {
+  for (const c of [
+    sdk('{ auth: "user" }', "./helpers.ts"),
+    sdk('{ auth: "user" }', "npm:@someone/supabase-server"),
+    `${sdk('{ auth: "user" }')}\nexport const other = withSupabase({ auth: "none" }, async () => new Response("ok"));`,
+    `import { withSupabase } from "npm:@supabase/server@1";\n// withSupabase({ auth: "user" }, handler)\nDeno.serve(async () => new Response("ok"));`,
+  ]) assert.equal(flagged(c), "high", c);
+});

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.12
+
+Supabase plans to deprecate its `anon` and `service_role` keys in early 2027. The scan of your code knew only the old ones.
+
+- **A new-style secret key (`sb_secret_…`) written into the code is found**, in browser code, server code and the built app. The check of a live
+  address already found it.
+- **Either kind of key written into a database file is found.** Webhooks and scheduled jobs written in SQL often carry one.
+- **A server function that sends a secret back to its caller is found** (`Response.json({ key: Deno.env.get("OPENAI_API_KEY") })`). AI builders
+  write these so the page can call a provider itself; whoever calls the function gets the key. New rule: `scan:key-returned`.
+- **Browser code that uses a secret key's variable is found under its new names too** (`SUPABASE_SECRET_KEY`, `SUPABASE_SECRET_KEYS`).
+- **Fixed: a function with `verify_jwt = false` was called open when Supabase's own wrapper checks the caller**, or when it compares a key from
+  `SUPABASE_SECRET_KEYS`. Supabase tells people to set it that way with the new keys.
+- The demo keys that every local Supabase prints are no longer reported.
+- A file built to be slow can no longer hold up the search for Supabase keys.
+
 ## 0.6.11
 
 Every fix was followed word for word on made-up apps. These left a hole open or broke the app, and are corrected:
