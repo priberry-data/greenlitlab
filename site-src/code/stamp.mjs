@@ -8,4 +8,4 @@ const swap = (file, name) => {
   if (!old.match(find)) throw new Error(`${file} does not load ${name}`);
   fs.writeFileSync(at, old.replace(find, `/code/${name}?v=${hash(name)}"`));
 };
-export const stamp = () => { swap("app.js", "worker.js"); swap("index.html", "app.js"); swap("index.html", "code.css"); };
+export const stamp = () => { swap("app.js", "worker.js"); swap("app.js", "roles.js"); swap("index.html", "app.js"); swap("index.html", "code.css"); };

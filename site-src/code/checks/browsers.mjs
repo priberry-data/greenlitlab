@@ -18,7 +18,9 @@ for (const [p, t] of Object.entries(app)) {
 
 const verdict = async (page) => {
   await page.waitForFunction(() => !document.getElementById("report").hidden || document.getElementById("status").classList.contains("bad"), null, { timeout: 20000 });
-  return page.evaluate(() => ({ title: document.querySelector("#report .verdict")?.textContent, bad: document.getElementById("status").classList.contains("bad") ? document.getElementById("status").textContent : "", titles: [...document.querySelectorAll("#report .fix h3")].map((h) => h.textContent), images: document.querySelectorAll("#report img").length }));
+  // The second check answers a moment after the first.
+  await page.waitForFunction(() => document.getElementById("report").hidden || document.querySelector("#report .pass-on"), null, { timeout: 20000 });
+  return page.evaluate(() => ({ title: document.querySelector("#report .verdict")?.textContent, bad: document.getElementById("status").classList.contains("bad") ? document.getElementById("status").textContent : "", titles: [...document.querySelectorAll("#report .fix h3")].map((h) => h.textContent), images: document.querySelectorAll("#report img").length, roles: document.querySelector("#report .roles")?.textContent ?? "" }));
 };
 const steps = {
   async "a ZIP, with the internet off"(page, context, sent) {
@@ -28,6 +30,7 @@ const steps = {
     const r = await verdict(page);
     assert.match(r.title ?? r.bad, /^\d+ things to fix before you launch$/);
     assert.ok(r.titles.some((t) => /VITE_OPENAI_API_KEY/.test(t)) && r.titles.some((t) => /"patients"/.test(t)) && r.titles.some((t) => /\.env/.test(t)), r.titles.join(" | "));
+    assert.ok(r.titles.some((t) => /raise their own role/.test(t)), `the second check said: ${r.roles.slice(0, 200)}`);
     assert.equal(r.images, 0, "a table's name was treated as HTML");
     assert.equal(sent.length, before, `asked for ${sent.slice(before)}`);
     await context.setOffline(false);
@@ -66,13 +69,13 @@ await Promise.all(only.map(async (name) => {
   const browser = await playwright[name].launch();
   for (const [step, run] of Object.entries(steps)) {
     const context = await browser.newContext(), page = await context.newPage(), sent = [], broke = [];
-    page.on("request", (r) => sent.push(r.url()));
+    page.on("request", (r) => /^(data|blob):/.test(r.url()) || sent.push(r.url())); // those two never leave the browser
     page.on("pageerror", (e) => broke.push(String(e)));
     try {
       await page.goto(PAGE, { waitUntil: "networkidle" });
       await run(page, context, sent);
       assert.deepEqual(broke, []);
-      assert.deepEqual(sent.filter((u) => !u.startsWith(origin) && !/^(data|blob):/.test(u)), [], "asked another site");
+      assert.deepEqual(sent.filter((u) => !u.startsWith(origin)), [], "asked another site");
       console.log(`ok    ${name} ${browser.version()}: ${step}`);
     } catch (e) {
       failed++;

@@ -8,9 +8,10 @@
 <link rel="canonical" href="https://greenlit.priberry.com/code/">
 <meta name="theme-color" content="#0b0c0b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3CradialGradient%20id%3D%22g%22%20cx%3D%2250%25%22%20cy%3D%2250%25%22%20r%3D%2250%25%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%233dff8a%22%20stop-opacity%3D%22.55%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%233dff8a%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22%230b0c0b%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2224%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2211%22%20fill%3D%22%233dff8a%22%2F%3E%3C%2Fsvg%3E" type="image/svg+xml">
+<link rel="preload" href="/fonts/GeistMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css?v=0.6.4">
 <link rel="stylesheet" href="/guide.css?v=2">
-<link rel="stylesheet" href="/code/code.css?v=965cbb14a8">
+<link rel="stylesheet" href="/code/code.css?v=89422fba4c">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Greenlit">
 <meta property="og:title" content="Check your app's code before you launch">
@@ -18,7 +19,7 @@
 <meta property="og:url" content="https://greenlit.priberry.com/code/">
 <meta property="og:image" content="https://greenlit.priberry.com/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<script defer src="/code/app.js?v=24b6d74e15"></script>
+<script defer src="/code/app.js?v=2fd79f78a0"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -49,19 +50,29 @@
 
   <h2>Where do I get my project's ZIP?</h2>
   <p><b>If it's on GitHub</b> (best): open the repository, press the green <b>Code</b> button, then <b>Download ZIP</b>. This one also shows whether a file with your passwords was put on GitHub.</p>
-  <p><b>If it isn't:</b> most builders can export the code or connect to GitHub. If the project is on your computer already, drop the folder.</p>
+  <p><b>If it isn't</b>, it depends on where you built it:</p>
+  <ul>
+    <li><b>Lovable, paid plan:</b> open the <b>Code</b> tab and press <b>Download codebase</b> at the bottom of the file list.</li>
+    <li><b>Lovable, free plan:</b> there is no ZIP button. Connect the project to GitHub, which every plan can do, then use the steps above.</li>
+    <li><b>Bolt:</b> on a computer, click the project's title at the top left, then <b>Download</b>.</li>
+    <li><b>Replit:</b> open the three-dot menu at the top of the file list, then <b>Download as zip</b>.</li>
+    <li><b>v0:</b> connect the project to GitHub, then use the steps above.</li>
+    <li><b>Cursor, Claude Code or anything else on your computer:</b> drop the project's folder. No ZIP needed.</li>
+  </ul>
+  <p>From the help pages of <a href="https://docs.lovable.dev/features/code-mode">Lovable</a>, <a href="https://support.bolt.new/building/using-bolt/projects-files">Bolt</a> and <a href="https://docs.replit.com/help/projects-and-files">Replit</a>, read on 30 December 2026.</p>
 
   <h2>What it looks for</h2>
   <ul>
     <li>Secret keys written into the code, or named so they end up in the website</li>
     <li>Database tables and file storage anyone can read or change (Supabase and Firebase)</li>
     <li>Server functions that do their work for anyone who calls them</li>
+    <li>Signed-in users who can make themselves an admin, or give themselves a paid plan (Supabase)</li>
     <li>AI calls a stranger could use to run up your bill</li>
     <li>Payment webhooks that don't check who sent them</li>
     <li>Next.js versions with a known critical hole</li>
     <li>Settings for coding agents that let them run anything</li>
   </ul>
-  <p>It is the same check as <a href="/blockers/">Launch Blockers</a> 0.7.5, the free command for your computer. It reads code, so it can't judge everything: who should see what in your app is still for you to decide, and each report lists what wasn't checked. To check a live site by its address, use <a href="/">Greenlit</a>.</p>
+  <p>These are the same checks as <a href="/blockers/">Launch Blockers</a> 0.7.5 and <a href="https://priberry.com/rolelock/">Rolelock</a> 0.1.6, two free commands for your computer. They read code, so they can't judge everything: who should see what in your app is still for you to decide, and each report lists what wasn't checked. To check a live site by its address, use <a href="/">Greenlit</a>. <a href="/code/licences.txt">Licences</a> of the open-source parts.</p>
 </article>
 </main>
 

@@ -9,6 +9,7 @@ import nodePath from "node:path";
 import { app, wrapped, zip } from "./sample.mjs";
 import { hash, SITE } from "../stamp.mjs";
 import * as E from "./.engine.mjs";
+import { execFileSync } from "node:child_process";
 import { check } from "../node_modules/launch-blockers/src/check.mjs";
 
 const enc = (t) => new TextEncoder().encode(t);
@@ -33,6 +34,43 @@ test("the page says what the command says", () => {
   assert.match(page.notChecked.find((n) => /\.env/.test(n.what)).how, /Download ZIP/);
   for (const r of [page, command]) r.notChecked = r.notChecked.filter((n) => !/\.env/.test(n.what));
   assert.deepEqual(page, command);
+});
+// The released npm package, run as a visitor would run it.
+function rolelockOnDisk(files) {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "code-check-"));
+  try {
+    for (const [p, t] of Object.entries(files)) {
+      fs.mkdirSync(nodePath.dirname(nodePath.join(dir, p)), { recursive: true });
+      fs.writeFileSync(nodePath.join(dir, p), t);
+    }
+    const bin = nodePath.resolve(import.meta.dirname, "../node_modules/rolelock/dist/rolelock.mjs");
+    try {
+      return JSON.parse(execFileSync(process.execPath, [bin, "--json", "."], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] }));
+    } catch (e) {
+      return JSON.parse(e.stdout); // it leaves with 1 or 2 when it found something
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+test("the second check says what the released Rolelock says", async () => {
+  const sql = "supabase/migrations/20260102000000_profiles.sql";
+  for (const files of [app, { [sql]: "create table public.a (id int);" }, { [sql]: "this is not sql;" }, { "supabase/config.toml": "" }, { "Supabase/migrations/1_a.sql": "select 1;" }]) {
+    const page = await E.roles(list(files)), command = rolelockOnDisk(files);
+    assert.equal(page.verdict, command.verdict);
+    assert.equal(page.version, command.version);
+    assert.deepEqual(page.findings.map((f) => [f.title, f.where, f.prompt]), command.findings.map((f) => [f.title, f.where, f.prompt]));
+    assert.equal(page.notChecked.length, command.notChecked.length);
+    assert.equal(page.places.length, command.touchPoints.length);
+  }
+  const mine = await E.roles(list(app));
+  assert.ok(mine.findings.some((f) => /raise their own role/.test(f.title)));
+});
+test("the second check never says all clear when it couldn't read something", async () => {
+  assert.equal(await E.roles(list({ "src/a.ts": "" })), null, "no Supabase folder: nothing is said");
+  assert.equal((await E.roles(list({ "supabase/readme.md": "notes" }))).empty, true);
+  assert.equal((await E.roles(list(app), { timeBudgetMs: 0 })).verdict, "NOT CHECKED");
+  assert.equal((await E.roles(list({ "supabase/migrations/1_a.sql": "\u0000 nonsense (" }))).verdict, "NOT CHECKED");
 });
 test("GitHub's ZIP: a committed .env is found; any other ZIP can't say", async () => {
   const gh = await E.readZip(zip(wrapped(app), { comment: "a".repeat(40) }), E.wanted), other = await E.readZip(zip(wrapped(app)), E.wanted);
@@ -71,6 +109,7 @@ test("ZIPs: stored files, damage, lies about size, climbing paths", async () => 
 });
 test("the stand-ins do what Node does", () => {
   for (const s of ["", "abc", "é".repeat(100), "x".repeat(55), "x".repeat(56), "x".repeat(64), "y".repeat(5000)]) assert.equal(E.sha1(s), crypto.createHash("sha1").update(s).digest("hex"), s.slice(0, 9));
+  for (const s of ["", "abc", "é".repeat(100), "x".repeat(55), "x".repeat(56), "x".repeat(64), "y".repeat(5000)]) assert.equal(E.sha256(enc(s)), crypto.createHash("sha256").update(s).digest("hex"), s.slice(0, 9));
   const P = nodePath.posix, Q = E.path;
   for (const [a, b] of [["/a/b", "../c"], ["/a", "b/./c/"], ["a", "../../x"], ["", "b"], ["/", "x"], ["/a/b/", "/c"]]) {
     assert.equal(Q.join(a, b), P.join(a, b).replace(/(.)\/$/, "$1"), `join ${a} ${b}`);
@@ -83,14 +122,19 @@ test("the built page file is current and has no way to call out", () => {
   assert.doesNotMatch(js, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\s*\(/);
   const headers = fs.readFileSync(new URL("../../../site/_headers", import.meta.url), "utf8");
   assert.match(headers.slice(headers.indexOf("/code/*")), /! Content-Security-Policy[\s\S]*connect-src 'none'/);
+  assert.doesNotMatch(headers, /'unsafe-(eval|inline)'/);
   assert.doesNotMatch(fs.readFileSync(new URL("../../../site/code/app.js", import.meta.url), "utf8"), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
 
 test("the page asks for exactly the files that were built, and names the release it runs", () => {
   const html = fs.readFileSync(new URL("index.html", SITE), "utf8"), app = fs.readFileSync(new URL("app.js", SITE), "utf8");
   assert.ok(app.includes(`"/code/worker.js?v=${hash("worker.js")}"`));
+  assert.ok(app.includes(`"/code/roles.js?v=${hash("roles.js")}"`));
   assert.ok(html.includes(`"/code/app.js?v=${hash("app.js")}"`));
   assert.ok(html.includes(`"/code/code.css?v=${hash("code.css")}"`));
   const { version } = JSON.parse(fs.readFileSync(new URL("../node_modules/launch-blockers/package.json", import.meta.url), "utf8"));
   assert.ok(html.includes(`Launch Blockers</a> ${version}`));
+  const { release } = JSON.parse(fs.readFileSync(new URL("../rolelock-src/SOURCE.json", import.meta.url), "utf8"));
+  assert.ok(html.includes(`Rolelock</a> ${release.slice(1)}`));
+  assert.equal(release, `v${JSON.parse(fs.readFileSync(new URL("../node_modules/rolelock/package.json", import.meta.url), "utf8")).version}`);
 });

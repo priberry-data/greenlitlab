@@ -6,6 +6,16 @@ export const app = {
   "vite.config.ts": "export default {}",
   "src/ai.ts": "export const key = import.meta.env.VITE_OPENAI_API_KEY;",
   "supabase/migrations/20260101000000_init.sql": 'create table public.patients (id uuid, phone text);\ncreate table public."<img src=x>" (email text);',
+  "supabase/migrations/20260102000000_profiles.sql": `create table public.profiles (id uuid primary key references auth.users, role text default 'user');
+alter table public.profiles enable row level security;
+grant select, update on public.profiles to authenticated;
+create policy "read own" on public.profiles for select to authenticated using (auth.uid() = id);
+create policy "change own" on public.profiles for update to authenticated using (auth.uid() = id);
+create table public.payouts (id uuid primary key, total int);
+alter table public.payouts enable row level security;
+grant select on public.payouts to authenticated;
+create policy "admins" on public.payouts for select to authenticated using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
+`,
   "supabase/functions/chat/index.ts": 'Deno.serve(async (r) => fetch("https://api.openai.com/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${Deno.env.get("OPENAI_API_KEY")}` }, body: await r.text() }));',
   "supabase/config.toml": "[functions.chat]\nverify_jwt = false\n",
   ".env": "DATABASE_PASSWORD=made-up-value-for-tests\n",

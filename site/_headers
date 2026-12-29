@@ -13,7 +13,7 @@
   Content-Type: text/plain; charset=utf-8
 /code/*
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'none'; style-src 'self'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'none'; style-src 'self'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 # no-transform keeps Cloudflare's visitor counter off this page: nothing here should even try to connect.
 /code/

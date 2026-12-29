@@ -23,4 +23,5 @@ const relative = (from, to) => {
 };
 const path = { sep: "/", join, resolve, dirname, basename, relative, normalize: normal };
 path.posix = path;
+path.win32 = path; // only asked for the last name of a path that has no backslashes
 export default path;
