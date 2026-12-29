@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import zlib from "node:zlib";
+import { hash, SITE } from "../stamp.mjs";
 import * as E from "./.engine.mjs";
 import { check } from "../node_modules/launch-blockers/src/check.mjs";
 
@@ -108,4 +109,13 @@ test("the built page file is current and has no way to call out", () => {
   const headers = fs.readFileSync(new URL("../../../site/_headers", import.meta.url), "utf8");
   assert.match(headers.slice(headers.indexOf("/code/*")), /! Content-Security-Policy[\s\S]*connect-src 'none'/);
   assert.doesNotMatch(fs.readFileSync(new URL("../../../site/code/app.js", import.meta.url), "utf8"), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+});
+
+test("the page asks for exactly the files that were built, and names the release it runs", () => {
+  const html = fs.readFileSync(new URL("index.html", SITE), "utf8"), app = fs.readFileSync(new URL("app.js", SITE), "utf8");
+  assert.ok(app.includes(`"/code/worker.js?v=${hash("worker.js")}"`));
+  assert.ok(html.includes(`"/code/app.js?v=${hash("app.js")}"`));
+  assert.ok(html.includes(`"/code/code.css?v=${hash("code.css")}"`));
+  const { version } = JSON.parse(fs.readFileSync(new URL("../node_modules/launch-blockers/package.json", import.meta.url), "utf8"));
+  assert.ok(html.includes(`Launch Blockers</a> ${version}`));
 });

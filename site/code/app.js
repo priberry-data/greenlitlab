@@ -59,7 +59,7 @@ async function fromHandle(handle) {
 // Loaded with the page, so the check works with the internet off. It is replaced only if it breaks.
 let worker = start();
 function start() {
-  const w = new Worker("/code/worker.js", { type: "module" });
+  const w = new Worker("/code/worker.js?v=dd975ec8bb", { type: "module" });
   w.onmessage = ({ data }) => finish(data);
   w.onerror = () => {
     w.terminate();
