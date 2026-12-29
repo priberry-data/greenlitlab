@@ -1,0 +1,26 @@
+/* The code check: the drop area and the report, on top of style.css and guide.css */
+.drop { border: 1.5px dashed var(--line-2); border-radius: 16px; background: var(--bg-raised); padding: 40px 28px 28px; text-align: center; transition: border-color .15s, background .15s; }
+.drop.over { border-color: var(--go); background: var(--bg-sunk); }
+.guide .drop-title { font-size: 22px; font-weight: 600; margin: 0 0 18px; }
+.drop button, .fix button { font: 600 16px/1 inherit; font-family: inherit; padding: 13px 20px; border-radius: 10px; border: 1px solid var(--go); background: var(--go); color: var(--go-ink); cursor: pointer; margin: 0 4px 8px; }
+.drop button.quiet { background: transparent; color: var(--ink); border-color: var(--line-2); }
+.drop button:focus-visible, .fix button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.drop button:disabled { opacity: .5; cursor: default; }
+.guide .drop-note { font-size: 15px; line-height: 1.55; color: var(--ink-2); max-width: 540px; margin: 18px auto 0; }
+.guide .status { min-height: 1.6em; margin: 16px 0 0; color: var(--ink-2); }
+.guide .status.bad { color: var(--ink); border-left: 3px solid var(--warn); padding-left: 14px; }
+#report:focus { outline: none; }
+#report .verdict { font-size: clamp(26px, 4vw, 36px); margin: 28px 0 8px; }
+#report .verdict span { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 12px; vertical-align: 2px; background: var(--warn); }
+#report .BLOCKED span { background: #e5484d; }
+#report .CLEAR span { background: var(--go); }
+.fix { border: 1px solid var(--line-2); border-radius: 14px; background: var(--bg-raised); padding: 22px; margin: 0 0 16px; }
+.guide .fix h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.guide .fix .where { font: 500 13px/1.5 var(--mono); color: var(--ink-3); overflow-wrap: anywhere; margin: 0 0 12px; }
+.fix details { margin: 0 0 14px; }
+.fix summary, #report > details > summary { cursor: pointer; font-weight: 600; }
+.guide .fix pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0 0; font-size: 14px; }
+.fix button { margin: 0 14px 0 0; font-size: 15px; padding: 11px 16px; }
+#report > details { border-top: 1px solid var(--line); padding: 18px 0; }
+.guide #report > details li { font-size: 16px; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .drop { padding: 28px 16px 20px; } .drop button { width: 100%; margin: 0 0 10px; } }

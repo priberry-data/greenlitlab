@@ -1,0 +1,16 @@
+{
+  "name": "greenlit-code-check",
+  "private": true,
+  "type": "module",
+  "description": "Builds site/code/worker.js: the released Launch Blockers check, for a browser.",
+  "dependencies": {
+    "launch-blockers": "0.7.5"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node build.mjs --test && node --test checks/code-check.mjs"
+  }
+}
