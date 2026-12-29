@@ -9,6 +9,7 @@
 .guide .drop-note { font-size: 15px; line-height: 1.55; color: var(--ink-2); max-width: 540px; margin: 18px auto 0; }
 .guide .status { min-height: 1.6em; margin: 16px 0 0; color: var(--ink-2); }
 .guide .status.bad { color: var(--ink); border-left: 3px solid var(--warn); padding-left: 14px; }
+#report { overflow-wrap: anywhere; }
 #report:focus { outline: none; }
 #report .verdict { font-size: clamp(26px, 4vw, 36px); margin: 28px 0 8px; }
 #report .verdict span { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 12px; vertical-align: 2px; background: var(--warn); }
