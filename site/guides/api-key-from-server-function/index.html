@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My app gets its API key from a server function. Is that safe? · Greenlit</title>
+<meta name="description" content="No. If a function sends the key to the page, anyone can call that function and take the key. How to check in two minutes, and how to fix it in the right order.">
+<link rel="canonical" href="https://greenlit.priberry.com/guides/api-key-from-server-function/">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Greenlit">
+<meta property="og:title" content="My app gets its API key from a server function. Is that safe?">
+<meta property="og:description" content="No. If a function sends the key to the page, anyone can call that function and take the key. How to check in two minutes, and how to fix it in the right order.">
+<meta property="og:url" content="https://greenlit.priberry.com/guides/api-key-from-server-function/">
+<meta property="og:image" content="https://greenlit.priberry.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css?v=0.4.5">
+<link rel="stylesheet" href="/guide.css?v=3">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "My app gets its API key from a server function. Is that safe?", "description": "No. If a function sends the key to the page, anyone can call that function and take the key. How to check in two minutes, and how to fix it in the right order.", "url": "https://greenlit.priberry.com/guides/api-key-from-server-function/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/api-key-from-server-function/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-29"}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="mark" href="/" aria-label="Greenlit home">greenl<span class="i">ı</span>t</a>
+  <nav aria-label="Sections">
+    <a href="/guides/">Guides</a>
+    <a href="/">Check your app</a>
+    <a class="gh" href="https://github.com/priberry-data/greenlitlab">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<article class="guide">
+  <p class="eyebrow">Guide · Keys</p>
+  <h1>My app gets its API key from a server function. Is that safe?</h1>
+  <p class="lede">No. It looks safe, because the key isn't in your website's code. But a function that answers with the key gives it to anyone who calls it, and anyone can. Here is how to check, and how to fix it without breaking your app.</p>
+  <p class="meta">Updated 29 December 2026</p>
+
+  <h2>What it looks like</h2>
+  <p>You were told never to put an API key in your frontend. So you, or your AI builder, put it on the server, and wrote a small function that hands it to the page when the page needs it:</p>
+<pre><code>// get-openai-key: gives the key to whoever asks
+Deno.serve(() =&gt;
+  Response.json({ key: Deno.env.get("OPENAI_API_KEY") })
+);</code></pre>
+  <p>Your page has to be able to call this function, so everyone else can too. They need its address and perhaps your project's public key, and both are in your website's code. The key is as public as if you had pasted it into the page. It is just one step further away, which is why it's easy to miss.</p>
+
+  <h2>Check your app in two minutes</h2>
+  <ol>
+    <li>Open your app in Chrome or Edge, press F12 and choose <b>Network</b>.</li>
+    <li>Use the feature that needs the key: ask the AI something, load the map, send the message.</li>
+    <li>Click each new line in the list and open <b>Response</b>. If you can read a key there, so can every visitor.</li>
+    <li>Look at where the requests go. If your page talks to <code>api.openai.com</code> or another provider directly, it must have a key. Click that line, open <b>Headers</b> and look at <code>Authorization</code>.</li>
+  </ol>
+  <p>In your code, look for functions with names such as <code>get-openai-key</code>, <code>get-api-key</code> or <code>get-config</code>.</p>
+
+  <h2>“But it asks for a sign-in”</h2>
+  <p>That helps less than it seems to:</p>
+  <ul>
+    <li><b>Checking that a header is there checks nothing.</b> Anyone can send a made-up <code>Authorization</code> header. The function has to look the person up.</li>
+    <li><b>Supabase's own check isn't a sign-in.</b> The <code>verify_jwt</code> setting also lets in your project's public key, and every visitor has that. <a href="https://supabase.com/docs/guides/functions/auth-headers">Supabase says so too</a>.</li>
+    <li><b>Even a real sign-in only narrows it down.</b> If anyone can sign up, anyone can get the key. And once they have it, they don't need your app any more. Your limits no longer count, and blocking their account changes nothing.</li>
+  </ul>
+
+  <h2>Fix it: do the job on the server</h2>
+  <p>Don't send the key to the page. Send the page's question to the server, use the key there, and send back only the answer. On Supabase, that looks like this:</p>
+<pre><code>import { createClient } from "npm:@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+const reply = (body: unknown, status = 200) =&gt; Response.json(body, { status, headers: cors });
+
+Deno.serve(async (req) =&gt; {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+
+  // 1. Who is asking? Look the person up. Don't trust a header just because it's there.
+  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!);
+  const token = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
+  const { data: { user } } = await db.auth.getUser(token);
+  if (!user) return reply({ error: "Please sign in" }, 401);
+
+  // 2. Take only what you need from the request.
+  const body = await req.json().catch(() =&gt; null);
+  const question = body?.question;
+  if (typeof question !== "string" || !question || question.length &gt; 2000) {
+    return reply({ error: "Ask a question of up to 2,000 characters" }, 400);
+  }
+
+  // 3. Use the key here. Only the answer leaves.
+  const ai = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${Deno.env.get("OPENAI_API_KEY")}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini", // the model you use, set here and not by the page
+      max_completion_tokens: 500,
+      messages: [{ role: "user", content: question }],
+    }),
+  });
+  if (!ai.ok) return reply({ error: "The AI didn't answer. Try again." }, 502);
+  const data = await ai.json();
+  return reply({ answer: data.choices[0].message.content });
+});</code></pre>
+  <p>In your page, <code>supabase.functions.invoke("ask", { body: { question } })</code> replaces both the call that fetched the key and the call to the provider.</p>
+  <p>This stops the key from leaking. It doesn't yet stop one person from asking ten thousand questions, so add a daily limit for each person as well. <a href="/guides/ai-bill-spike/">How to limit an AI bill</a>.</p>
+
+  <h2>Do it in this order</h2>
+  <ol>
+    <li><b>Publish the new function and the changed app.</b> Check that the feature still works.</li>
+    <li><b>Delete the old function where it runs, not only in your code.</b> On Supabase, a function you delete from your project's files stays live. Delete it in the dashboard under Edge Functions, or with <code>supabase functions delete get-openai-key</code>. Then open its address: it should no longer answer with a key.</li>
+    <li><b>Replace the key.</b> Make a new one, put it on the server, then delete the old one. If you do this before step 2, the old function hands out the new key as well.</li>
+    <li><b>Look at the provider's usage page</b> for anything you don't recognise.</li>
+  </ol>
+  <div class="note"><p>If the key can move money or read your whole database (a Stripe secret key, or a Supabase <code>service_role</code> key), don't wait for the new version. Delete the live function first and replace the key right after. That feature stops working until you've fixed it, which is better than leaving it open.</p></div>
+
+  <h2>When is it fine to send a key to the page?</h2>
+  <ul>
+    <li><b>Keys made for the page.</b> Stripe's publishable key, Supabase's publishable or <code>anon</code> key, and map keys that you've limited to your own website's address.</li>
+    <li><b>Short-lived tokens.</b> Live voice, for example, may need the browser to talk to the provider directly. OpenAI can make <a href="https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets">a client secret that runs out after ten minutes</a> unless you ask for longer. Make it on your server, for one signed-in person at a time.</li>
+  </ul>
+
+  <h2>A prompt for your AI builder</h2>
+  <p>Paste this into Lovable, Bolt, Cursor or whichever tool you build with. It lists what it finds before it changes anything.</p>
+<button class="copy" type="button" data-copy-target="p1">Copy the prompt</button>
+  <div class="prompt" id="p1">Find every server function, edge function or API route in this project that sends a secret back to its caller: an API key, a token, a password, a database address or a Supabase service_role or secret key. Look at what each one returns, not only at its name. Never print a key's value.
+First show me the list: which function, which key, and every place in the app that calls it. If the provider makes that key for use in web pages (a publishable key or a map key, for example), say so and leave it alone.
+Then, for each real secret:
+1. Write a function that does the whole job on the server. It looks up the signed-in user and refuses everyone else, uses the key itself, limits how many times each person can call it per day, fixes the model and the longest reply in the server code, and sends back only the result.
+2. Change the app to call it, and remove every use of the old function.
+3. If the browser has to talk to the provider directly, as with live voice, use the provider's short-lived tokens, made on the server for one signed-in person. Never the real key.
+4. Remove the old function from the code. Then tell me exactly how to delete the live copy too, because it keeps running after its code is gone.
+At the end, remind me which keys to replace, and don't call it finished until the old function's address no longer answers.</div>
+
+  <section class="cta">
+    <h2>Is a key in your website's code as well?</h2>
+    <p>Paste your app's address. Greenlit reads what any visitor's browser gets and looks for secret keys in it. It doesn't call your functions, so do the two-minute check above too. Free, no sign-up.</p>
+    <a class="go" href="/">Check your app</a>
+  </section>
+
+  <section class="more">
+    <p><b>More guides</b></p>
+    <ul>
+      <li><a href="/guides/leaked-api-key/">I leaked an API key in my frontend. What now?</a></li>
+      <li><a href="/guides/ai-bill-spike/">My AI bill suddenly jumped. What now?</a></li>
+      <li><a href="/guides/supabase-new-api-keys/">Supabase is replacing the anon and service_role keys: how to switch</a></li>
+    </ul>
+  </section>
+  <p class="meta">Sources, read on 29 December 2026: Supabase on <a href="https://supabase.com/docs/guides/functions/auth-headers">what its gateway check lets through</a>, OpenAI on <a href="https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety">keeping keys out of browsers</a> and <a href="https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets">short-lived client secrets</a>.</p>
+</article>
+</main>
+
+<footer class="foot wrap">
+  <span class="mark small">greenl<span class="i">ı</span>t</span>
+  <span>Made by <a href="https://priberry.com">Priberry</a>, the crash-test lab for AI agents. Also: <a href="/blockers/">Launch Blockers</a>, the documented leaks, checked before you deploy · <a href="https://priberry.com/rolelock/">Rolelock</a>, can your users raise their own role · <a href="https://priberry.com/meterlock/">Meterlock</a>, can a stranger run up your AI bill · <a href="https://priberry.com/data-map/">Data Map</a>, what personal data does your app hold, and who can read it · <a href="https://priberry.com/package-guard/">Package Guard</a>, is that package real, and is it malware · <a href="https://priberry.com/snapshot/">Snapshot</a>, if your database vanished, could you get it back · <a href="https://crumple.priberry.com">Crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">Tare</a>, what your agent wastes · <a href="https://markos.priberry.com">MarkOS</a>, an AI exec team on your own computer.</span>
+  <span><a href="/">Greenlit</a> · <a href="/blockers/">Launch Blockers</a> · <a href="/blockers/key-panic/">Key Panic</a> · <a href="https://priberry.com/research/">Research</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
+</footer>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a18f85d41ea64b02bb47e6ca80b4f81c"}'></script>
+<script src="/guides/copy.js?v=2" defer></script>
+</body>
+</html>

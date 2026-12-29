@@ -64,7 +64,7 @@
   <p>For a webhook made in the dashboard, edit its headers: remove <code>Authorization</code>, add <code>apikey</code>. For SQL, keep the key in <a href="https://supabase.com/docs/guides/database/vault">Vault</a>, not in the SQL itself.</p>
 
   <h2>Trap 2: turning off the gateway check can leave a function open</h2>
-  <p>Edge functions have a setting, <code>verify_jwt</code>, that turns away calls without a valid token. It wasn't made for the new keys, so Supabase's docs tell you to set it to <code>false</code> and check the caller inside the function. If you do the first half and forget the second, anyone on the internet can call that function.</p>
+  <p>Edge functions have a setting, <code>verify_jwt</code>, that turns away calls without a valid token. It lets the new keys through, even the publishable one that every visitor has, but it doesn't tell you who is calling. So Supabase's docs tell you to check the caller inside the function, and to set it to <code>false</code> when the caller sends a key and not a signed-in user's token. Leave it on for functions that only signed-in users call. If you do the first half and forget the second, anyone on the internet can call that function.</p>
   <p><b>Add the check first, then change the setting.</b> For a function that a job or another server calls, take both keys during the switch. Then nothing stops while you change the callers one by one:</p>
 <pre><code>const newKey = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}")["default"];
 const oldKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");

@@ -24,6 +24,7 @@
 - https://greenlit.priberry.com/guides/lovable-app-security/ : ten checks before launching an AI-built app
 - https://greenlit.priberry.com/guides/supabase-rls/ : how to check Supabase Row Level Security, with SQL
 - https://greenlit.priberry.com/guides/supabase-functions/ : why revoke from public leaves a Supabase function open, and the query that shows who can call it
+- https://greenlit.priberry.com/guides/api-key-from-server-function/ : why a server function that sends an API key to the page leaks it, how to check, and how to fix it in the right order
 - https://greenlit.priberry.com/guides/supabase-new-api-keys/ : how to move from the anon and service_role keys, which Supabase plans to deprecate in early 2027, without breaking the app
 - https://greenlit.priberry.com/guides/leaked-api-key/ : what to do when a secret key is in your frontend
 - https://greenlit.priberry.com/guides/supabase-table-publicly-accessible/ : what to do when Supabase warns "Table publicly accessible" (rls_disabled_in_public), and why the warning can go away while the table is still open
