@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Builds site/code/worker.js and roles.js: the released Launch Blockers and Rolelock checks, for a browser.",
   "dependencies": {
-    "launch-blockers": "0.7.5"
+    "launch-blockers": "0.7.6"
   },
   "devDependencies": {
     "@babel/parser": "8.1.2",

@@ -61,7 +61,7 @@ async function fromHandle(handle) {
 // with the page, so everything works with the internet off. The first report never waits for the second.
 let worker = start(), helper = startRoles(), job = 0, timer = 0;
 function start() {
-  const w = new Worker("/code/worker.js?v=f9f05fffc2", { type: "module" });
+  const w = new Worker("/code/worker.js?v=73edecf26a", { type: "module" });
   w.onmessage = ({ data }) => data.id === job && finish(data);
   w.onerror = () => {
     w.terminate();
