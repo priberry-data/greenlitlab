@@ -1,6 +1,6 @@
 // The page: takes the ZIP or folder, hands it to the worker, shows the report. Everything from the project is put on
 // the page as text, never as HTML.
-import { changeLine, compare, projectName } from "/code/compare.js?v=9fa4129948";
+import { changeLine, compare, projectName } from "/code/compare.js?v=7e65e7f091";
 const $ = (id) => document.getElementById(id);
 const drop = $("drop"), status = $("status"), report = $("report"), buttons = [$("pick-zip"), $("pick-folder")];
 const SKIP = new Set(["node_modules", ".git", "__MACOSX"]), MAX_FILES = 60000;

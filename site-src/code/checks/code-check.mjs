@@ -8,7 +8,7 @@ import os from "node:os";
 import nodePath from "node:path";
 import { app, wrapped, zip } from "./sample.mjs";
 import { hash, SITE } from "../stamp.mjs";
-import { changeLine, compare, projectName } from "../../../site/code/compare.js";
+import { changeLine, compare, projectName, sameProject } from "../../../site/code/compare.js";
 import * as E from "./.engine.mjs";
 import { execFileSync } from "node:child_process";
 import { check } from "../node_modules/launch-blockers/src/check.mjs";
@@ -149,6 +149,8 @@ test("a second check says what changed, and never counts an unread part as gone"
   assert.deepEqual(say(c([f("A", "x.ts")], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOT CHECKED"))), [1, 0, 0, 0, true]);
   assert.equal(say(c([f("A", "x.ts")]), c([], null, { r: { status: "NOT CHECKED" } })), null);
   assert.equal(say(c([f("A", "x.ts")]), c([], null, { name: "other" })), null, "another project");
+  assert.deepEqual(say(c([f("A", "x.ts")], roles("BLOCKED", f("R", "a.sql:1"))), c([], { ...roles("BLOCKED", f("Q", "y.ts:1")), notChecked: [{ what: "a part" }] })), [1, 0, 0, 0, true], "a blocking hole can hide an unread part");
+  assert.deepEqual([["app", "app-2"], ["app 2", "app"], ["app", "app"], ["client-1", "client-2"], ["app", "apple"]].map(([a, b]) => sameProject(a, b)), [true, true, true, false, false]);
   assert.equal(say(null, c([f("A", "x.ts")])), null);
   assert.equal(new Set(["My-App-main.zip", "my-app (2).zip", "my-app-main (1).zip", "my-app"].map(projectName)).size, 1);
   assert.match(changeLine(compare(c([f("A", "x.ts"), f("T", "gone.sql")]), c([]))), /^Since your check of app\.zip at 13:05: 1 no longer found, 0 still there, 0 new\. 1 couldn't be compared/);

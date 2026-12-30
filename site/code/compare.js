@@ -4,12 +4,16 @@ const base = (f) => `${f.title}|${String(f.where ?? "").replace(/:\d+.*$/, "")}`
 const tally = (list) => list.reduce((m, f) => m.set(base(f), (m.get(base(f)) ?? 0) + 1), new Map());
 // "app (2).zip" and "app-main.zip" are the same project downloaded again.
 export const projectName = (n) => n.replace(/\.zip$/i, "").replace(/\s*\(\d+\)$/, "").replace(/-(main|master)$/, "").trim().toLowerCase();
+// Safari and the Finder call a second copy "app-2" or "app 2". That counts only next to a plain "app": "client-1" and
+// "client-2" may be two projects.
+const plain = (n) => n.replace(/[ -]\d+$/, "");
+export const sameProject = (a, b) => a === b || plain(a) === b || plain(b) === a;
 const fileOf = (where, paths) => paths.find((p) => where === p || (where.startsWith(p) && /[\s:,(]/.test(where[p.length])));
 export function compare(before, now) {
-  if (!before || before.name !== now.name || before.r.status === "NOT CHECKED" || now.r.status === "NOT CHECKED") return null;
+  if (!before || !sameProject(before.name, now.name) || before.r.status === "NOT CHECKED" || now.r.status === "NOT CHECKED") return null;
   const roles = (c) => c.roles?.findings ?? [], had = before.r.paths ?? [], has = new Set(now.r.paths ?? []);
   // The second check has to have read everything both times, or its findings are left out.
-  const both = [before, now].every((c) => c.roles === null || c.roles?.verdict !== "NOT CHECKED") && (before.roles === null) === (now.roles === null);
+  const both = [before, now].every((c) => c.roles === null || (c.roles && c.roles.verdict !== "NOT CHECKED" && !c.roles.notChecked?.length)) && (before.roles === null) === (now.roles === null);
   const list = (c) => [...c.r.blocking, ...(both ? roles(c) : [])], x = tally(list(before)), y = tally(list(now));
   const known = new Set((before.r.notChecked ?? []).map((n) => n.what)), fewer = (now.r.notChecked ?? []).some((n) => !known.has(n.what));
   // Put on the ignore list, or no longer blocking: not in the list, but still there.
