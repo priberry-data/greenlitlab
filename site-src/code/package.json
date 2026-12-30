@@ -1,0 +1,20 @@
+{
+  "name": "greenlit-code-check",
+  "private": true,
+  "type": "module",
+  "description": "Builds site/code/worker.js and roles.js: the released Launch Blockers and Rolelock checks, for a browser.",
+  "dependencies": {
+    "launch-blockers": "0.7.5"
+  },
+  "devDependencies": {
+    "@babel/parser": "8.1.2",
+    "esbuild": "0.28.2",
+    "libpg-query": "18.2.4",
+    "rolelock": "0.1.6",
+    "smol-toml": "1.9.1"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node build.mjs --test && node --test checks/code-check.mjs"
+  }
+}

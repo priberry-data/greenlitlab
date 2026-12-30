@@ -1,0 +1,43 @@
+{
+  "from": "https://github.com/priberry-data/rolelock",
+  "release": "v0.1.6",
+  "commit": "aae6a27d1c050b917cda8fae12f6f5c6c948fe97",
+  "license": "Apache-2.0",
+  "parsers": {
+    "@babel/parser": "8.1.2",
+    "libpg-query": "18.2.4",
+    "smol-toml": "1.9.1"
+  },
+  "files": {
+    "core/config.mjs": "4d26396528139baab6f5b9e5b70ab01bab5d6ecd8d25eb952eff06b296007b51",
+    "core/ids.mjs": "c585641b7494592bd2ddcc904e3628ecde9f4e55f8fa7f12ee2901b03e5953ff",
+    "core/index.mjs": "e82a73bdbde48a0c128cf3f441769446e62b137358158c98fa74f7bf0da22e3f",
+    "core/ledger.mjs": "dc35e23805c405c0beda8553a293afab9ee4dd68a3fb6c7ce435d1f1f59ca37d",
+    "core/privileged.mjs": "c5eab4a138fa1f85ba6f941ffc5524fa7fdf0baa698ac08ed03bfda53860cb0c",
+    "core/projects.mjs": "2c83e53b30ff3c88f0ad51d9111ecb6834981e8e6703b0a03b791425dcb0d023",
+    "core/prompts.mjs": "30c58d3fdaef8f070a3ab02a58bb34cd997ed9cd8de14aeb612f9701dcccf018",
+    "core/readclass.mjs": "eb008c88f39e82bc26b90290e3fe86a23fb7d5c95dd71f3c323434b64883709a",
+    "core/rules/b-ledger.mjs": "bcba3cd8df000dc6d23b9b7b6ccc5717bef1d0d93d0e474b9ffca8464a393f42",
+    "core/rules/b-self-promotion.mjs": "c9f099c8891a0e7bdf47708981c829096d0acd89c74d48d9fc88da9d68e6feba",
+    "core/rules/c-secret-request-id.mjs": "723fede794d7f494b89128e9775a255b2e6c6ae25ece33c98c5b9425565ba0c4",
+    "core/rules/index.mjs": "83188695d95d4567ba8b6f8bfa9af10c26d0716f2f1164e231f992f1afef8576",
+    "core/sql/ast.mjs": "8d91ec41db92ab7037e143a5b82d4510740037b6755ffadf344c0d3eacf4a41e",
+    "core/sql/derive.mjs": "9506e4ddddda6e2b62fbfa4b20321d994bee2c92cad42b66e7d95b76854d30b9",
+    "core/sql/parse.mjs": "6d98620bbf9025412cce5fc50cc77e35615938295df43386af6d83f2d1db605f",
+    "core/sql/plpgsql.mjs": "d2a1eb38d65529df59a4935a4921264b1bb469c20b5c3f077d3bb020ed2163a8",
+    "core/sql/state.mjs": "98b3621dde7df44b2274533c85a1447e031b3ef82ecc3ae868ec102a0644cdad",
+    "core/sql/trust-values.mjs": "849a4c3ec427e982bacc705a96938b12014bd4e58807dbcaf7f40a8637bf938d",
+    "core/ts/flow.mjs": "2e27004550f5e742cd22a7e8b9e0d7b9b4ae93ffc3b09d7b2945565540c3a910",
+    "core/ts/modules.mjs": "8fc0d4244b5a4aaeb71e93d4749cd7644003fe964f8b5fdaa4d97aa2cd25020d",
+    "core/ts/parse.mjs": "a31a84fb49450e1e74b1fc19aecb053077cdea8c456366e1143c4d45d947d0c0",
+    "core/ts/scope.mjs": "ab56d4d39bb61510d29d4d505393505d1bc9cc1de4cf7726bd665fbfd19bce4d",
+    "core/util.mjs": "91bafaa051adeada253c4ee02de923dbdd1aa77f6f4767307f6b774277c86f95",
+    "core/verdict.mjs": "e1fc231f50d5001a610034165f9f28fe694252888fe842c72209a859d7ed36aa",
+    "core/version.mjs": "7f65f70f951b5db9ffb7256e9e6c8eac6541b327c3858ee11a3e5107b85492c7",
+    "io/ignore.mjs": "8de3f53dec9d7f9c1874856b79d93355773f31360e340e2477d056f5b9519e88",
+    "io/index.mjs": "0fd439fcaf99f88b29cd2e2337c3fa7b8529a40860ce52cb3bedc46a4911601f",
+    "io/output.mjs": "97b7a8e72efb3852c25bb48b02e61e771c4d74d745f53ede5ad005d248eb2120",
+    "io/read-file.mjs": "b06aeeed18fd744037464f1f275316c650e6721cbc9bfeac246f63a8ce46c87b",
+    "io/walk.mjs": "339183ac57400ca62f352a7eebf1961128999a4b7374f517ac484be6a853292e"
+  }
+}

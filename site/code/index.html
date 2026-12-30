@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check your app's code before you launch · Greenlit</title>
+<meta name="description" content="Drop your Lovable, Bolt, v0 or Cursor project here. See which leaks would block a launch, and get the prompt that fixes each one. Your code never leaves your browser.">
+<link rel="canonical" href="https://greenlit.priberry.com/code/">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3CradialGradient%20id%3D%22g%22%20cx%3D%2250%25%22%20cy%3D%2250%25%22%20r%3D%2250%25%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%233dff8a%22%20stop-opacity%3D%22.55%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%233dff8a%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22%230b0c0b%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2224%22%20fill%3D%22url%28%23g%29%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2211%22%20fill%3D%22%233dff8a%22%2F%3E%3C%2Fsvg%3E" type="image/svg+xml">
+<link rel="preload" href="/fonts/GeistMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css?v=0.6.4">
+<link rel="stylesheet" href="/guide.css?v=2">
+<link rel="stylesheet" href="/code/code.css?v=bd150ae07c">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Greenlit">
+<meta property="og:title" content="Check your app's code before you launch">
+<meta property="og:description" content="Drop your project's ZIP. See what would leak, and get the prompt that fixes it. Your code never leaves your browser.">
+<meta property="og:url" content="https://greenlit.priberry.com/code/">
+<meta property="og:image" content="https://greenlit.priberry.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<script defer src="/code/app.js?v=5aacce4c8d"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="mark" href="/" aria-label="Greenlit home">greenl<span class="i">ı</span>t</a>
+  <nav aria-label="Sections">
+    <a href="/guides/">Guides</a>
+    <a href="/">Check your app</a>
+    <a class="gh" href="https://github.com/priberry-data/greenlitlab">GitHub</a>
+  </nav>
+</header>
+
+<main id="main" class="wrap">
+<article class="guide code-check">
+  <h1>Check your code before you launch</h1>
+  <p class="lede">Drop your project here. You'll see what would leak, and get a prompt to paste into your builder for each problem. Free, no sign-up, nothing to install.</p>
+
+  <div id="drop" class="drop">
+    <p class="drop-title">Drop your project's ZIP or folder</p>
+    <p class="drop-pick"><button type="button" id="pick-zip">Choose a ZIP</button> <button type="button" id="pick-folder" class="quiet">Choose a folder</button></p>
+    <input type="file" id="zip" accept=".zip,application/zip" hidden>
+    <input type="file" id="folder" webkitdirectory hidden>
+    <p class="drop-note"><b>Your code never leaves your browser.</b> The check runs on your own computer, and the page tells your browser to block its connections. Try it: load this page, then switch off your internet.</p>
+  </div>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <noscript><p>The check needs JavaScript. You can also run it on your computer: <code>npx launch-blockers check</code></p></noscript>
+  <section id="report" tabindex="-1" hidden></section>
+
+  <h2>Where do I get my project's ZIP?</h2>
+  <p><b>If it's on GitHub</b> (best): open the repository, press the green <b>Code</b> button, then <b>Download ZIP</b>. This one also shows whether a file with your passwords was put on GitHub.</p>
+  <p><b>If it isn't</b>, it depends on where you built it:</p>
+  <ul>
+    <li><b>Lovable, paid plan:</b> open the <b>Code</b> tab and press <b>Download codebase</b> at the bottom of the file list.</li>
+    <li><b>Lovable, free plan:</b> there is no ZIP button. Connect the project to GitHub, which every plan can do, then use the steps above.</li>
+    <li><b>Bolt:</b> on a computer, click the project's title at the top left, then <b>Download</b>.</li>
+    <li><b>Replit:</b> open the three-dot menu at the top of the file list, then <b>Download as zip</b>.</li>
+    <li><b>v0:</b> connect the project to GitHub, then use the steps above.</li>
+    <li><b>Cursor, Claude Code or anything else on your computer:</b> drop the project's folder. No ZIP needed.</li>
+  </ul>
+  <p>From the help pages of <a href="https://docs.lovable.dev/features/code-mode">Lovable</a>, <a href="https://support.bolt.new/building/using-bolt/projects-files">Bolt</a> and <a href="https://docs.replit.com/help/projects-and-files">Replit</a>, read on 30 December 2026.</p>
+
+  <h2>What it looks for</h2>
+  <ul>
+    <li>Secret keys written into the code, or named so they end up in the website</li>
+    <li>Database tables and file storage anyone can read or change (Supabase and Firebase)</li>
+    <li>Server functions that do their work for anyone who calls them</li>
+    <li>Signed-in users who can make themselves an admin, or give themselves a paid plan (Supabase)</li>
+    <li>AI calls a stranger could use to run up your bill</li>
+    <li>Payment webhooks that don't check who sent them</li>
+    <li>Next.js versions with a known critical hole</li>
+    <li>Settings for coding agents that let them run anything</li>
+  </ul>
+  <p>These are the same checks as <a href="/blockers/">Launch Blockers</a> 0.7.5 and <a href="https://priberry.com/rolelock/">Rolelock</a> 0.1.6, two free commands for your computer. They read code, so they can't judge everything: who should see what in your app is still for you to decide, and each report lists what wasn't checked. To check a live site by its address, use <a href="/">Greenlit</a>. <a href="/code/licences.txt">Licences</a> of the open-source parts.</p>
+</article>
+</main>
+
+<footer class="foot wrap">
+  <span class="mark small">greenl<span class="i">ı</span>t</span>
+  <span>Made by <a href="https://priberry.com">Priberry</a>, the crash-test lab for AI agents. Also: <a href="/blockers/">Launch Blockers</a>, the documented leaks, checked before you deploy · <a href="https://priberry.com/rolelock/">Rolelock</a>, can your users raise their own role · <a href="https://priberry.com/meterlock/">Meterlock</a>, can a stranger run up your AI bill · <a href="https://priberry.com/data-map/">Data Map</a>, what personal data does your app hold, and who can read it · <a href="https://priberry.com/package-guard/">Package Guard</a>, is that package real, and is it malware · <a href="https://priberry.com/snapshot/">Snapshot</a>, if your database vanished, could you get it back · <a href="https://crumple.priberry.com">Crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">Tare</a>, what your agent wastes · <a href="https://markos.priberry.com">MarkOS</a>, an AI exec team on your own computer.</span>
+  <span><a href="/">Greenlit</a> · <a href="/blockers/">Launch Blockers</a> · <a href="/blockers/key-panic/">Key Panic</a> · <a href="https://priberry.com/research/">Research</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
+</footer>
+</body>
+</html>

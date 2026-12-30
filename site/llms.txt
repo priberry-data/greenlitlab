@@ -3,6 +3,7 @@
 > Is your AI-built app safe to launch? Greenlit grades a deployed web app (built with Lovable, Bolt, v0, Replit, Emergent or by hand) from A to F for what a stranger can use against it, explains each problem in plain words, and gives a prompt to paste back into the app builder that fixes it. Made by Priberry. Free and open source (Apache-2.0).
 
 - Web: https://greenlit.priberry.com (paste an address; reads only what every visitor can see)
+- Check your code, no install: https://greenlit.priberry.com/code/ (drop a project's ZIP or folder; runs the Launch Blockers check in the browser, and the code never leaves it)
 - CLI: `npx greenlitlab myapp.lovable.app` · own app, with database checks: `npx greenlitlab myapp.lovable.app --mine`
 - MCP server: `npx -y greenlitlab mcp`
 - Runs on Mac, Windows and Linux (Node 20+)
