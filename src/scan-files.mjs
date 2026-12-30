@@ -24,7 +24,7 @@ const MAX_FILES = 20000;
 const BIG = 1024 * 1024;
 const PUBLIC_PREFIX = "(?:VITE_|NEXT_PUBLIC_|REACT_APP_|EXPO_PUBLIC_|PUBLIC_|NUXT_PUBLIC_|GATSBY_|STORYBOOK_)";
 // The name must END in the secret word: VITE_STRIPE_SECRET_KEY is a secret, VITE_PASSWORD_MIN_LENGTH is a setting.
-const SECRET_NAME = new RegExp(`\\b(${PUBLIC_PREFIX}[A-Z0-9_]*?(?:SECRET(?:_ACCESS)?(?:_KEY|_TOKEN)?|SERVICE_ROLE(?:_KEY)?|SERVICE_KEY|PRIVATE_KEY|PASSWORD|DATABASE_URL|DB_URL|POSTGRES_URL))(?![A-Z0-9_])`, "g");
+const SECRET_NAME = new RegExp(`\\b(${PUBLIC_PREFIX}[A-Z0-9_]*?(?:SECRET(?:_ACCESS)?(?:_KEYS?|_TOKEN)?|SERVICE_ROLE(?:_KEY)?|SERVICE_KEY|PRIVATE_KEY|PASSWORD|DATABASE_URL|DB_URL|POSTGRES_URL))(?![A-Z0-9_])`, "g");
 // A key for a paid service behind a public prefix (VITE_OPENAI_API_KEY) is the same mistake under another name.
 // Keys made to be public (Stripe publishable, Supabase anon) are left out.
 const PAID = "OPENAI|ANTHROPIC|CLAUDE|GEMINI|GOOGLE_AI|GOOGLE_GENAI|GROQ|OPENROUTER|MISTRAL|PERPLEXITY|REPLICATE|HUGGINGFACE|HF|DEEPSEEK|XAI|GROK|COHERE|TOGETHER|FIREWORKS|ELEVENLABS|DEEPGRAM|ASSEMBLYAI|PINECONE|VOYAGE|FAL|RUNWAY|STABILITY|TAVILY|SERPAPI|FIRECRAWL|EXA|RESEND|SENDGRID|MAILGUN|POSTMARK|BREVO|TWILIO|GITHUB|STRIPE|PAYPAL|RAZORPAY|LEMONSQUEEZY|LEMON_SQUEEZY|PADDLE|AWS|NOTION|AIRTABLE|SLACK|DISCORD|TELEGRAM|SHOPIFY|HUBSPOT|MAPBOX_SECRET|ALGOLIA_ADMIN|UPSTASH";
@@ -82,6 +82,28 @@ const KEY_SHAPES = [
   ["a Supabase access token", /\bsbp_[a-f0-9]{40}\b/g],
   ["a private key", /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----(?:\s|\\n|\\r)*[A-Za-z0-9+\/]{40,}/g],
 ];
+// A Supabase key that skips every Row Level Security rule: an old one (a token whose role is service_role) or a new one
+// (sb_secret_…). The key every local "supabase start" prints is the same for everyone and opens nothing online.
+const LOCAL_SECRET = ["sb", "secret", "N7UND0UgjKTVK-Uodkm0Hg", "xSvEMPvz"].join("_");
+function* supabaseSecrets(text) {
+  // Tokens are found by splitting each run of token letters at its dots, never with one long pattern: a file built to
+  // make a pattern try every start took minutes.
+  for (const run of text.includes("eyJ") ? text.matchAll(/[A-Za-z0-9_.-]{30,}/g) : []) {
+    const parts = run[0].split(".");
+    for (let i = 0, at = run.index; i + 2 < parts.length; at += parts[i].length + 1, i++) {
+      if (!parts[i + 1].startsWith("eyJ") || parts[i + 1].length < 13 || parts[i + 2].length < 8) continue;
+      const head = parts[i].search(/\beyJ/);
+      if (head < 0 || parts[i].length - head < 13) continue;
+      try {
+        const t = JSON.parse(fromBase64url(parts[i + 1]));
+        if (t.role === "service_role" && t.iss !== "supabase-demo") yield { index: at + head, what: "service_role key" };
+      } catch {}
+    }
+  }
+  for (const m of text.matchAll(/\bsb_secret_[A-Za-z0-9_-]{20,}/g)) {
+    if (m[0] !== LOCAL_SECRET && !PLACEHOLDER.test(m[0]) && !/^(.)\1+$/.test(m[0].slice(-12))) yield { index: m.index, what: "secret key" };
+  }
+}
 const PLACEHOLDER = /x{4,}|\.\.\.|your[_-]|example|placeholder|dummy|<|\*{3,}|changeme|replace/i;
 // A table or policy target the way SQL writes it: orders, public.orders, "public"."orders".
 // A quoted name keeps its case and may hold any character ("my-table", "Orders"); an unquoted one is folded to lower
@@ -509,13 +531,136 @@ const COMPARES_SECRET = {
   test(code) {
     if (!/\bheaders\s*\.\s*get\s*\(/.test(code)) return false;
     const env = "(?:Deno\\.env\\.get\\(\\s*[\"'`](?!\\w*(?:ANON|PUBLIC|PUBLISHABLE))\\w*(?:SECRET|TOKEN|KEY|PASSWORD)\\w*[\"'`]\\s*\\)!?)";
-    const names = [...code.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*(?::\\s*[\\w |]+)?=\\s*${env}`, "g"))].map((m) => m[1]);
-    const secret = `(?:${[env, ...names.map((n) => `${n}\\b(?!\\s*[.(])`)].join("|")})`;
+    const names = [...code.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*(?::\\s*[\\w |<>,]+)?=\\s*(?:JSON\\.parse\\(\\s*)?${env}`, "g"))].map((m) => m[1]);
+    const secret = `(?:${[env, ...names.map((n) => `${n}\\b(?:\\??\\.default\\b|(?:\\?\\.)?\\[\\s*["'\`]\\w+["'\`]\\s*\\])?(?!\\s*[.([])`)].join("|")})`;
     const empty = "(?:undefined|null|[\"'`]{2})";
     // Only "isn't equal" counts: that refuses. "Is equal" may just choose a mode and let everyone else through.
     return new RegExp(`!==?\\s*(?:\`Bearer \\$\\{\\s*)?${secret}|[^\\w.]${secret}\\s*(?:\\}\`)?\\s*!==?(?!=|\\s*${empty})`).test(code);
   },
 };
+
+// Supabase's own wrapper (@supabase/server 1.x) checks the caller before the handler runs: "user" (also when nothing is
+// said) wants a signed-in user, "secret" the project's secret key. "none" and "publishable" let anyone in, a list is as
+// open as its most open entry, and settings that aren't written out in place prove nothing.
+const sdkGate = (want) => ({
+  test(code) {
+    if (!/\bfrom\s+["'](?:npm:|jsr:)?@supabase\/server(?:@[\w.^~-]+)?["']/.test(code) || !/\bimport\s{0,20}\{[^{}]{0,1000}\bwithSupabase\s{0,20}[,}]/.test(code)) return false;
+    const calls = [...code.matchAll(/(?<![\w$.])withSupabase\s{0,20}(?:<[^()]{0,100}>)?\s{0,20}\(\s{0,200}/g)];
+    if (calls.length > 20) return false; // no real function has that many
+    const modes = calls.map((m) => {
+      let at = code.slice(m.index + m[0].length, m.index + m[0].length + 1500);
+      if (at[0] !== "{") return null;
+      at = at.slice(1);
+      for (let i = 0; i < 4; i++) at = at.replace(/\{[^{}()]*\}|\([^{}()]*\)/g, " 0 "); // settings inside a setting (cors: { … })
+      const arg = /^([^{}()]*)\}\s*,/.exec(at)?.[1];
+      if (arg == null || /\.\.\.|\[\s*["'`]?\w+["'`]?\s*\]\s*:/.test(arg)) return null;
+      const said = [...arg.matchAll(/(?:^|[,{\s])["']?(?:auth|allow)["']?\s*(?:(:)\s*("[^"]*"|'[^']*'|\[[^\]]*\])\s*(?=,|$))?/g)];
+      if (!said.length) return "user";
+      if (said.length > 1 || !said[0][1]) return null;
+      const list = said[0][2].replace(/^\[|\]$/g, "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => /^(["'])(user|secret(?::[\w*-]+)?)\1$/.exec(x)?.[2]);
+      return !list.length || list.includes(undefined) ? null : list.includes("user") ? "user" : "secret";
+    });
+    return modes.length > 0 && !modes.includes(null) && (modes.includes("user") ? "user" : "secret") === want;
+  },
+});
+const SDK_USER = sdkGate("user");
+const SDK_SECRET = sdkGate("secret");
+
+// A function that sends a secret back to its caller: Response.json({ key: Deno.env.get("OPENAI_API_KEY") }). AI builders
+// write these ("get-openai-key") so the page can call the provider itself; everyone who opens the app gets the key.
+// Only names that are certainly secret count (map, push and other browser keys are meant to be sent), and only the value
+// itself: not !!key, key.length, or a key handed to another call inside the answer.
+const SENT_SECRET = new RegExp(`(?:SERVICE_ROLE|SUPABASE_SECRET|SECRET_ACCESS)_KEYS?$|(?:^|_)SECRET(?:_KEY|_TOKEN)?$|PRIVATE_KEY$|BEARER_TOKEN$|SERVICE_ACCOUNT|PASSWORD$|(?:DATABASE|DB|POSTGRES|REDIS)_URL$|MONGODB_URI$|(?:^|_)(?:${PAID})(?:_|$)[A-Z0-9_]*(?:KEY|TOKEN)$|^(?:${PAID})_?(?:API)?_?KEY$`);
+const SENT_ON_PURPOSE = /PUBLISHABLE|_PK(?:_|$)|PUBLIC|ANON|CLIENT_ID|SITE_KEY|APP_ID|PROJECT_ID|MEASUREMENT|STOREFRONT|MAPS?(?:_|$)|MAPBOX|SEARCH_(?:ONLY|KEY)|VAPID_KEY|TEMP|EPHEMERAL|SHORT_LIVED|CLIENT_TOKEN|^(?:RAZORPAY|STRIPE|PADDLE|PAYPAL)_KEY$/;
+// Probably secret, but some services make keys with these names for the page: a warning, never a block.
+const SENT_MAYBE = /(?:^|_)(?:API_KEY|API_TOKEN|ACCESS_TOKEN|AUTH_TOKEN)$/;
+const PAGE_SERVICES = /FIREBASE|POSTHOG|AMPLITUDE|SEGMENT|MIXPANEL|SENTRY|GIPHY|TMDB|ALGOLIA|TINYMCE|INTERCOM|CRISP/;
+const isSentSecret = (n) => (SENT_SECRET.test(n) || (SENT_MAYBE.test(n) && !PAGE_SERVICES.test(n))) && !SENT_ON_PURPOSE.test(n);
+const ENV_READ = "(?:Deno\\s*\\.\\s*env\\s*\\.\\s*get\\(\\s*[\"'`]([A-Z0-9_]{3,80})[\"'`]\\s*\\)|(?:process|import\\.meta|Bun|c|ctx|context)\\s*\\.\\s*env\\s*(?:\\.\\s*([A-Z0-9_]{3,80})\\b|\\[\\s*[\"'`]([A-Z0-9_]{3,80})[\"'`]\\s*\\])|(?<![\\w.$])env\\s*\\.\\s*([A-Z0-9_]{3,80})\\b)";
+const ANSWER_CALL = /\bnew\s+Response\s*\(|\b(?:Next)?Response\s*\.\s*json\s*\(|\b(?:res|response|reply)\s*(?:\.\s*status\s*\(\s*\d{3}\s*\)\s*)?\.\s*(?:json|send|end)\s*\(|\bc\s*\.\s*(?:json|text|body)\s*\(|(?<![\w.$])json\s*\(/g;
+const MAX_ANSWERS = 300, MAX_ANSWER = 3000; // answers read in one file, and characters read of each
+export function returnedSecret(code) {
+  if (!/\benv\b/.test(code)) return null;
+  // Variable -> { env, n }: n declarations, all holding that same secret.
+  const vars = new Map();
+  const holds = (v, env) => {
+    const had = vars.get(v);
+    if (!had) vars.set(v, { env, n: 1 });
+    else {
+      had.n++;
+      if (!SENT_SECRET.test(had.env) && SENT_SECRET.test(env)) had.env = env;
+    }
+  };
+  for (const m of code.matchAll(new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]{0,60})\\s{0,20}(?::\\s{0,20}[\\w |]{1,40})?=\\s*(?:JSON\\.parse\\(\\s*)?${ENV_READ}`, "g"))) {
+    const env = m[2] ?? m[3] ?? m[4] ?? m[5];
+    // What follows must leave the value as it is: nothing, "!", a cast or an empty default.
+    if (isSentSecret(env) && /^(?!\s*\)?\s*!?\s*(?:\?(?!\?)|&&|[.[+*/%<>=-]))\s*\)?\s*(?:!|as\s+string\b)?\s*(?:(?:\?\?|\|\|)\s*["'`]{2})?\s*(?:\)?\s*(?:;|,|\n|$))/.test(code.slice(m.index + m[0].length, m.index + m[0].length + 120))) holds(m[1], env);
+  }
+  for (const m of code.matchAll(/\b(?:const|let|var)\s*\{([^{}]{1,600})\}\s*=\s*(?:process|c|ctx|context)\s*\.\s*env\b/g))
+    for (const part of m[1].split(",")) {
+      const p = part.match(/^\s*([A-Z0-9_]{3,80})\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?$/);
+      if (p && isSentSecret(p[1])) holds(p[2] ?? p[1], p[1]);
+    }
+  // A name that also stands for something else in the file, or is a callback's parameter, may not be the secret where it is sent.
+  if (vars.size) {
+    // Every value the name is given, but for "nothing yet" (let k; let k = null), must be a secret counted above.
+    const given = new Map();
+    for (const m of code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s{0,20}(?::\s{0,20}[\w |]{1,40})?=(?![=>]|\s{0,20}(?:undefined|null|""|'')\s{0,20}(?:[;,\n)]|$))/g)) if (vars.has(m[1])) given.set(m[1], (given.get(m[1]) ?? 0) + 1);
+    for (const [v, n] of given) if (n > vars.get(v).n) vars.delete(v);
+    // const { key } = row, or a function's own parameter called key.
+    for (const m of code.matchAll(/(?:\b(?:const|let|var)\s{1,20}[{[]([^{}=;]{1,400})[}\]]\s{0,20}=(?!\s{0,20}(?:process|c|ctx|context)\s*\.\s*env\b)|\bfunction\b[^(){}]{0,80}\(([^()]{1,400})\))/g)) for (const w of (m[1] ?? m[2]).match(/[A-Za-z_$][\w$]*/g) ?? []) vars.delete(w);
+    for (const m of code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s{0,20}(?:,\s{0,20}\w{1,60}\s{0,20})?\)?\s{0,20}=>/g)) vars.delete(m[1]);
+  }
+  let answers = 0, maybe = null;
+  for (const m of code.matchAll(ANSWER_CALL)) {
+    if (++answers > MAX_ANSWERS) break;
+    const from = m.index + m[0].length;
+    const end = Math.min(code.length, from + MAX_ANSWER);
+    // Every place in the answer that isn't inside another call (JSON.stringify aside) or a quoted string.
+    const calls = [];
+    let quote = null, open = "";
+    for (let k = from; k < end; k++) {
+      const c = code[k];
+      if (quote) {
+        if (c === "\\") { open += "  "; k++; continue; }
+        if (c === quote || c === "\n") quote = null;
+        open += " ";
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        // The name in env.get("NAME") and env["NAME"] is kept.
+        const name = /^["']([A-Z0-9_]{3,80})["']/.exec(code.slice(k, k + 84));
+        if (name && /env\s*(?:\.\s*get\s*\(|\[)\s*$/.test(code.slice(Math.max(0, k - 24), k))) {
+          open += name[0];
+          k += name[0].length - 1;
+          continue;
+        }
+        quote = c;
+        open += " ";
+        continue;
+      }
+      if (c === "(") calls.push(/(?:JSON\s*\.\s*stringify|\benv\s*\.\s*get|[({[,:?=]|^)\s*$/.test(code.slice(Math.max(0, k - 24), k)));
+      else if (c === ")" && !calls.length) break;
+      open += calls.every(Boolean) ? c : " ";
+      if (c === ")") calls.pop();
+    }
+    const whole = (at, len) => /(?:^|[:,{([?]|\$\{|=>|\|\||\?\?)\s{0,300}$/.test(open.slice(Math.max(0, at - 300), at)) && /^\s*!?\s*(?:$|[,})\]]|(?:\?\?|\|\|)\s)/.test(open.slice(at + len, at + len + 300));
+    for (const x of open.matchAll(new RegExp(ENV_READ, "g"))) {
+      const env = x[1] ?? x[2] ?? x[3] ?? x[4];
+      if (!isSentSecret(env) || !whole(x.index, x[0].length)) continue;
+      if (SENT_SECRET.test(env)) return { name: env, index: m.index, sure: true };
+      maybe ??= { name: env, index: m.index, sure: false };
+    }
+    if (vars.size)
+      for (const x of open.matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)) {
+        const v = vars.get(x[0]);
+        if (!v || !whole(x.index, x[0].length)) continue;
+        if (SENT_SECRET.test(v.env)) return { name: v.env, index: m.index, sure: true };
+        maybe ??= { name: v.env, index: m.index, sure: false };
+      }
+  }
+  return maybe;
+}
 
 // "Each user reaches their own rows" is the wrong lock for a row the user must not edit: it would let them promote or pay themselves.
 // Since 2026 Supabase gives a new table no grants by itself (new projects first, then all: supabase.com/changelog/45329),
@@ -545,6 +690,58 @@ const NEW_RECORD = "If records aren't stored under the user's id, check newData 
 const NEVER = "Don't let users change a row that holds their own role, plan, credits, balance or payments, or add one that sets them: only the server should write those.";
 
 // Code that runs in the visitor's browser, judged by where it lives and what it says about itself.
+// Frameworks that keep server and browser code side by side in one build.
+const MIXED = ["@tanstack/react-start", "@tanstack/start", "@remix-run/node", "@react-router/node", "@sveltejs/kit", "nuxt", "astro", "@solidjs/start", "vinxi", "@builder.io/qwik-city"];
+// Build settings that copy a secret into the website. Vite's "define" and Next.js's "env" put the value wherever browser
+// code uses the name, with no VITE_ or NEXT_PUBLIC_ to give it away; Vite's "envPrefix" opens other names to the browser.
+// Public apps often do this with a Gemini key.
+const BUILD_CONFIG = /(^|\/)(vite|next)\.config\.[cm]?[jt]s$/;
+const PUBLIC_NAME = new RegExp(`(?:^|\\.)${PUBLIC_PREFIX}`);
+// The text between the bracket at "open" and the one that closes it. Quotes are skipped; comments are gone already.
+function insideBrackets(code, open) {
+  let depth = 0, quote = null;
+  for (let k = open; k < code.length && k - open < 6000; k++) {
+    const c = code[k];
+    if (quote) {
+      if (c === "\\") k++;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "{" || c === "[" || c === "(") depth++;
+    else if ((c === "}" || c === "]" || c === ")") && --depth === 0) return code.slice(open + 1, k);
+  }
+  return "";
+}
+const nameIn = (as) => new RegExp(`(?<![\\w$.])${as.replace(/[.$]/g, "\\$&")}(?![\\w$])`);
+export function builtInSecrets(name, code) {
+  const out = [];
+  const next = /next\.config/.test(name);
+  const key = next ? /(?<![\w$.])env\s{0,20}:\s{0,20}\{/g : /(?<![\w$.])define\s{0,20}:\s{0,20}\{/g;
+  // loadEnv(mode, dir, "") reads every setting; with fewer arguments it reads only the public ones.
+  const all = /\bloadEnv\s*\([^;]{0,200}?,\s*["'`]{2}\s*\)/.test(code);
+  let n = 0;
+  for (const m of code.matchAll(key)) {
+    if (++n > 20) break;
+    const at = m.index + m[0].length - 1, body = insideBrackets(code, at);
+    for (const e of body.matchAll(/(?:["'`]([\w.$]{1,100})["'`]|(?<![\w$.'"`])([A-Za-z_$][\w$]{0,100}))\s{0,20}:\s{0,20}([^,\n]{1,300})/g)) {
+      const as = e[1] ?? e[2], value = e[3], where = at + 1 + e.index;
+      if (PUBLIC_NAME.test(as)) continue; // found by its name elsewhere
+      if (!next && /^(process\.env|import\.meta\.env)$/.test(as)) {
+        if (/^(?:JSON\s*\.\s*stringify\(\s*)?(?:\{\s*\.\.\.\s*)?process\s*\.\s*env\b(?!\s*[.[])/.test(value) || (all && /^(?:JSON\s*\.\s*stringify\(\s*)?(?:\{\s*\.\.\.\s*)?\w*env\w*\s*(?:[)}]|$)/i.test(value))) out.push({ as, env: null, index: where });
+        continue;
+      }
+      const read = value.match(/(?:process\s*\.\s*env|(?<![\w$.])\w*[eE]nv\w*)\s*(?:\.\s*([A-Z0-9_]{3,80})\b|\[\s*["'`]([A-Z0-9_]{3,80})["'`]\s*\])/);
+      const env = read?.[1] ?? read?.[2];
+      // !!env.KEY, Boolean(env.KEY) and env.KEY ? 1 : 0 say only whether it is there.
+      if (!env || PUBLIC_NAME.test(env) || /^(?:JSON\s*\.\s*stringify\(\s*)?(?:!|Boolean\()|\?(?![?.])|[!=]==?/.test(value) || !isSentSecret(env)) continue;
+      out.push({ as: next && !as.includes(".") ? `process.env.${as}` : as, env, index: where });
+    }
+  }
+  if (!next)
+    for (const m of code.matchAll(/(?<![\w$.])envPrefix\s{0,20}:\s{0,20}(?:\[([^\]]{0,400})\]|(["'`][^"'`\n]{0,80}["'`]))/g))
+      for (const x of (m[1] ?? m[2]).matchAll(/["'`]([A-Z0-9_]{2,60})["'`]/g)) if (!PUBLIC_NAME.test(x[1])) out.push({ prefix: x[1], index: m.index });
+  return out;
+}
+
 function clientSide(name, text, project) {
   if (/(^|\/)(api|server|backend|functions|netlify\/functions|supabase\/functions|scripts|workers?|cron|jobs|lib\/server|routes\/api|app\/api|pages\/api)\//.test(name)) return false;
   if (/(^|\/)(route|middleware|\+server|\+page\.server|\+layout\.server|server)\.[jt]s$|\.(server|nitro|worker|cron|edge)\.[jt]sx?$/.test(name)) return false;
@@ -785,7 +982,7 @@ function scanPass(input, opts, doPass) {
   } catch {}
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const project = {
-    spa: !["@tanstack/react-start", "@tanstack/start", "@remix-run/node", "@react-router/node", "@sveltejs/kit", "nuxt", "astro", "@solidjs/start", "vinxi", "@builder.io/qwik-city"].some((d) => d in deps) && !exists("next.config.js") && !exists("next.config.mjs") && !exists("next.config.ts") && (["vite.config.ts", "vite.config.js", "vite.config.mjs"].some(exists) || "react-scripts" in deps || "expo" in deps),
+    spa: !MIXED.some((d) => d in deps) && !exists("next.config.js") && !exists("next.config.mjs") && !exists("next.config.ts") && (["vite.config.ts", "vite.config.js", "vite.config.mjs"].some(exists) || "react-scripts" in deps || "expo" in deps),
     gemini: "@google/generative-ai" in deps || "@google/genai" in deps,
   };
   let usesSupabase = exists("supabase") || Object.keys(deps).some((d) => d.startsWith("@supabase/"));
@@ -814,6 +1011,55 @@ function scanPass(input, opts, doPass) {
   const views = new Map(); // view -> { where, invoker, auth, revoked }
   const functions = new FunctionAccess();
   const keyFiles = [];
+  const buildConfigs = [];
+  // The files a browser loads, found by following imports from where the app starts: file -> code. Files that say they
+  // run on a server are left out, and in a framework that mixes the two, only files marked "use client" are a start.
+  const browserCode = (config) => {
+    const dir = path.posix.dirname(config), at = (p) => path.posix.normalize(path.posix.join(dir, p));
+    const isJs = /\.([cm]?[jt]sx?|vue|svelte)$/, next = /next\.config/.test(config);
+    const SERVER = /(^|\/)(pages\/api|app\/api|supabase\/functions|server)\/|(^|\/)(route|middleware|proxy)\.[jt]s$|\.server\.[jt]sx?$/;
+    let mixed = false;
+    try {
+      const own = JSON.parse(textOf(get(at("package.json")) ?? "{}"));
+      mixed = MIXED.some((d) => d in { ...own.dependencies, ...own.devDependencies });
+    } catch {}
+    const seen = new Map(), queue = [];
+    const read = (f) => {
+      const v = get(f);
+      return v == null || sizeOf(v) > BIG ? null : jsNoComments(textOf(v));
+    };
+    const inside = dir === "." ? list : list.filter((k) => k.startsWith(`${dir}/`));
+    if (next) {
+      for (const k of inside) {
+        if (over()) break;
+        if (!isJs.test(k) || SERVER.test(k) || queue.length >= 3000) continue;
+        const v = get(k);
+        if (v == null || sizeOf(v) > BIG) continue;
+        const code = textOf(v);
+        // Next.js takes getServerSideProps and getStaticProps, and what only they import, out of the browser's copy.
+        if (/^\s*["']use client["']/m.test(code) || (/^(src\/)?pages\//.test(path.posix.relative(dir, k)) && !/\bget(?:ServerSide|Static)(?:Props|Paths)\b/.test(code))) queue.push(k);
+      }
+    } else if (!mixed) {
+      const html = get(at("index.html"));
+      if (html != null) for (const m of textOf(html).matchAll(/<script\b[^>]{0,300}?\bsrc\s*=\s*["']([^"'?#]{1,200})/gi)) queue.push(at(m[1].replace(/^\//, "")));
+      if (!queue.length) for (const d of ["src/", ""]) for (const n of ["main", "index", "App"]) for (const x of ["tsx", "ts", "jsx", "js"]) queue.push(at(`${d}${n}.${x}`));
+    }
+    while (queue.length && seen.size < 3000 && !over()) {
+      const f = queue.pop();
+      if (seen.has(f) || !isJs.test(f) || SERVER.test(f)) continue;
+      const code = read(f);
+      if (code == null || /^\s*["']use server["']|["']server-only["']/m.test(code)) continue;
+      seen.set(f, code);
+      for (const m of code.matchAll(/(?:\bfrom|\bimport|\brequire)\s{0,5}\(?\s{0,5}["']([^"'\n]{1,300})["']/g)) {
+        const bases = m[1].startsWith(".") ? [path.posix.join(path.posix.dirname(f), m[1])] : /^[@~]\//.test(m[1]) ? [at(`src/${m[1].slice(2)}`), at(m[1].slice(2))] : m[1].startsWith("/") ? [at(m[1].slice(1))] : /^src\//.test(m[1]) ? [at(m[1])] : [];
+        for (const base of bases) {
+          const hit = [base, ...["tsx", "ts", "jsx", "js", "mjs", "vue", "svelte"].flatMap((x) => [`${base}.${x}`, `${base}/index.${x}`]), base.replace(/\.js$/, ".ts"), base.replace(/\.jsx?$/, ".tsx")].find((p) => isJs.test(p) && files.has(p));
+          if (hit) { queue.push(hit); break; }
+        }
+      }
+    }
+    return seen;
+  };
 
   // A folder of SQL written for MySQL or SQLite: one file with their syntax marks the whole folder.
   const notPgDirs = new Map();
@@ -929,14 +1175,9 @@ function scanPass(input, opts, doPass) {
       }
       if (sample) continue;
       // A Supabase key whose role is service_role: it skips every Row Level Security rule.
-      for (const m of code.matchAll(/\beyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{8,}/g)) {
-        let role = "";
-        try {
-          role = JSON.parse(fromBase64url(m[1])).role;
-        } catch {}
-        if (role !== "service_role") continue;
+      for (const m of supabaseSecrets(code)) {
         const line = lineAt(m.index);
-        add({ id: `scan:service-role-literal:${name}`, severity: client ? "critical" : "high", where: `${name}:${line}`, title: `The Supabase service_role key is written into ${client ? "code that ships to the browser" : "the code"}`, why: "The service_role key skips every Row Level Security rule: whoever has it can read, change and delete every row in the database.", fix: "Use the publishable key in the app, and keep the secret key only in server-side secrets.", first: SERVICE_ROLE_STEPS, prompt: `${name} line ${line} contains my Supabase service_role key written into the code. Don't show me the value. Replace it with the publishable key (sb_publishable_…) if this code runs in the browser, or read it from a server-side secret if it runs on a server. Also find every place that still reads the old service_role or anon key, because I am about to switch both off.` });
+        add({ id: `scan:service-role-literal:${name}`, severity: client ? "critical" : "high", where: `${name}:${line}`, title: `The Supabase ${m.what} is written into ${client ? "code that ships to the browser" : "the code"}`, why: `The ${m.what} skips every Row Level Security rule: whoever has it can read, change and delete every row in the database.`, fix: "Use the publishable key in the app, and keep the secret key only in server-side secrets.", first: SERVICE_ROLE_STEPS, prompt: `${name} line ${line} contains my Supabase ${m.what} written into the code. Don't show me the value. Replace it with the publishable key (sb_publishable_…) if this code runs in the browser, or read it from a server-side secret if it runs on a server. ${m.what === "secret key" ? "Also find every place that still uses this key, because I am about to delete it." : "Also find every place that still reads the old service_role or anon key, because I am about to switch both off."}` });
       }
       // Google keys (AIza…) became Gemini keys on projects with the Generative Language API on.
       for (const m of code.matchAll(/\bAIza[0-9A-Za-z_-]{35}\b/g)) keyFiles.push({ name, line: lineAt(m.index), client });
@@ -948,10 +1189,24 @@ function scanPass(input, opts, doPass) {
         if (uses.length < 50) uses.push({ at: `${name}:${lineAt(m.index)}`, does: m[2] });
         pageUse.set(ident(m[1]), uses);
       }
+    if (!sample && buildConfigs.length < 20 && BUILD_CONFIG.test(name)) buildConfigs.push({ config: name, code });
+    // A function that hands a secret to whoever calls it. One that asks its caller for a secret first is left alone.
+    if (!sample && /\.(js|jsx|ts|tsx|mjs|cjs)$/.test(name)) {
+      const sent = returnedSecret(code);
+      if (sent && !COMPARES_SECRET.test(code) && !SIGNATURE.test(code)) {
+        const line = lineAt(sent.index), signedIn = CHECKS_USER.test(code), db = /SERVICE_ROLE|SUPABASE_SECRET/.test(sent.name);
+        const front = !signedIn && !/(^|\/)supabase\//.test(name) && [...files.keys()].some((f) => /(^|\/)(middleware|proxy)\.[jt]s$/.test(f));
+        const who = signedIn ? "Everyone who can sign in" : front ? "Unless your middleware asks for a sign-in first, anyone who finds its address" : "Anyone who finds its address";
+        const severity = !sent.sure ? "medium" : signedIn ? (/\badmin\b|is_?admin/i.test(code) ? "medium" : "high") : front ? "high" : "critical";
+        add({ id: `scan:key-returned:${name}`, severity, where: `${name}:${line}`, title: `A server function sends ${sent.sure ? "the secret " : ""}${sent.name} to its caller`, why: `The key is kept on the server, but this function answers with it. ${who} can call the function and take the key${db ? ", which skips every Row Level Security rule" : ""}. It never shows up in the app's own code, so it looks safe.${sent.sure ? "" : " Some services make keys that are meant for the page. If this is one, it's fine."}`, fix: "Do the work that needs the key inside the function and send back only the result.", first: db ? `If this has been deployed, treat the key as public. Change the function first, or it hands out the new key too. ${SERVICE_ROLE_STEPS}` : "If this has been deployed, treat the key as public. Once the function no longer sends it, make a new key, put it on the server, then revoke the old one the same day. In the other order, the function hands out the new key too.", prompt: `${name} line ${line} sends ${sent.sure ? "the secret " : ""}${sent.name} back to whoever calls it. Don't show me the value.${sent.sure ? "" : " Check first whether the provider makes this key for use in web pages; if it does, tell me and change nothing."} First find every place in my app that calls this function and what it does with the key. Then move that work into a server function: it checks that the caller is signed in and allowed, uses the key itself, limits how often one person can call it, and sends back only the result. Change the app to use it, and remove the answer that contains the key. If the browser has to talk to the provider directly (live voice, for example), use the provider's short-lived tokens instead, made for one signed-in person. If only my own servers need this function, tell me before changing anything. Once that is live, remind me to replace the key: new key on the server first, then revoke the old one.` });
+      }
+    }
     // The service_role key used in browser code, by name.
-    const SR_USE = /\benv(?:\.|\[\s*["'])[A-Z0-9_]*SERVICE_ROLE[A-Z0-9_]*|\b[A-Z0-9_]*SERVICE_ROLE_KEY\b(?!["'`]\s*[,\]])/;
-    if (client && SR_USE.test(code) && /\bcreateClient\s*\(/.test(code))
-      add({ id: `scan:service-role-client:${name}`, severity: "critical", where: `${name}:${lineAt(code.search(SR_USE))}`, title: "Browser code uses the Supabase service_role key", why: "This file runs in the visitor's browser and builds a Supabase client with the service_role key, which skips every Row Level Security rule. Anyone can take it from the page.", fix: "Use the anon key here and move anything that needs service_role into an edge function.", first: `If this has been deployed, the key is public. ${SERVICE_ROLE_STEPS}`, prompt: `${name} runs in the browser and uses my Supabase service_role key. Change it to use the publishable key (sb_publishable_…), move anything that really needs service_role into a Supabase edge function or server route that checks the signed-in user, and confirm the service_role key appears nowhere in the frontend build.` });
+    const SR_USE = /\benv(?:\.|\[\s*["'])[A-Z0-9_]*(?:SERVICE_ROLE|SUPABASE_SECRET|SB_SECRET)[A-Z0-9_]*|\b[A-Z0-9_]*(?:SERVICE_ROLE|SUPABASE_SECRET|SB_SECRET)_KEYS?\b(?!["'`]\s*[,\]])/;
+    if (client && SR_USE.test(code) && /\bcreateClient\s*\(/.test(code)) {
+      const what = /SERVICE_ROLE/.test(SR_USE.exec(code)[0]) ? "service_role key" : "secret key";
+      add({ id: `scan:service-role-client:${name}`, severity: "critical", where: `${name}:${lineAt(code.search(SR_USE))}`, title: `Browser code uses the Supabase ${what}`, why: `This file runs in the visitor's browser and builds a Supabase client with the ${what}, which skips every Row Level Security rule. Anyone can take it from the page.`, fix: "Use the publishable key here and move anything that needs the other key into an edge function.", first: `If this has been deployed, the key is public. ${SERVICE_ROLE_STEPS}`, prompt: `${name} runs in the browser and uses my Supabase ${what}. Change it to use the publishable key (sb_publishable_…), move anything that really needs that key into a Supabase edge function or server route that checks the signed-in user, and confirm the ${what} appears nowhere in the frontend build.` });
+    }
     // An AI SDK told to run in the browser ships its key to every visitor.
     // Bring-your-own-key apps (the visitor types their own key) are fine: flag only a key from the build env or written in.
     if (/[{,]\s*dangerouslyAllowBrowser\s*:\s*true/.test(code) && (/\b(import\.meta\.env|process\.env|Deno\.env)\b/.test(code) || /\bapiKey\s*:\s*["'`]((sk-|sk_|gsk_|xai-|pplx-|AIza)[A-Za-z0-9_-]{16,}|[A-Za-z0-9]{32,})["'`]/.test(code)))
@@ -1014,6 +1269,12 @@ function scanPass(input, opts, doPass) {
   function scanSql(name, text) {
     const code = noComments(text); // strings blanked: for structure
     const orig = sqlBlank(text, false); // comments blanked, strings kept: for names and conditions
+    // A webhook or a scheduled job written in SQL often carries the key that opens the whole database.
+    for (const m of supabaseSecrets(orig)) {
+      const line = linesOf(text)(m.index);
+      add({ id: `scan:service-role-literal:${name}`, severity: "high", where: `${name}:${line}`, title: `The Supabase ${m.what} is written into a database file`, why: "This key skips every Row Level Security rule. Everyone with access to the code, now or later, has it.", fix: "Keep the key in Supabase Vault and read it from there when the job runs.", first: SERVICE_ROLE_STEPS, prompt: `${name} line ${line} has my Supabase ${m.what} written into the SQL. Don't show me the value. Don't edit this file if it has already run. Write a new migration that recreates the job, trigger or function so it reads the key from Supabase Vault when it runs (select decrypted_secret from vault.decrypted_secrets where name = '…'), and tell me the statement to run myself, outside the migrations, to put a new key in Vault. A new-style key (sb_secret_…) goes on the apikey header, not Authorization, and the edge function it calls must check it itself.` });
+      break;
+    }
     if (grantsSeen.length < 2000) grantsSeen.push(...visitorGrants(orig).slice(0, 2000));
     const lineAt = linesOf(code);
     const at = (i) => `${name}:${lineAt(i)}`;
@@ -1273,10 +1534,10 @@ function scanPass(input, opts, doPass) {
         const fn = shown(rawFn);
         const where = `${name}:${k + 1}`;
         const fnDir = path.posix.join(path.posix.dirname(name), "functions", rawFn);
-        if (signsItself(fnDir, CHECKS_USER)) continue;
+        if (signsItself(fnDir, CHECKS_USER) || signsItself(fnDir, SDK_USER)) continue;
         if (signsItself(fnDir))
           add({ id: `scan:verify-jwt:${fn}`, severity: "low", where, title: `The function "${fn}" skips the sign-in check and verifies a signature instead`, why: "That is the right setup for a webhook. Greenlit saw a signature check in its code but can't confirm it runs before anything else.", fix: "Make sure the signature check is the first thing the function does.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false and verifies a webhook signature. Confirm the signature check runs before the function reads or changes anything, and that a request with a missing or wrong signature gets a 400. Change nothing unless it doesn't.` });
-        else if (signsItself(fnDir, COMPARES_SECRET))
+        else if (signsItself(fnDir, COMPARES_SECRET) || signsItself(fnDir, SDK_SECRET))
           add({ id: `scan:verify-jwt:${fn}`, severity: "low", where, title: `The function "${fn}" skips the sign-in check and asks for a secret instead`, why: "That is the right setup for a scheduled job or another server. Greenlit saw it refuse callers without the secret, but can't confirm the check runs first or that the secret is strong. Whoever has that secret can do everything this function does.", fix: "Make sure the check comes first and the secret is long, random and never in the app's own code.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false and refuses callers who don't send a secret. Confirm the check runs before the function reads or changes anything, that it refuses everyone when the secret isn't set, and that the secret's name appears nowhere in my frontend. Don't print the secret. Change nothing unless one of those is wrong.` });
         else add({ id: `scan:verify-jwt:${fn}`, severity: "high", where, title: `The function "${fn}" skips the sign-in check`, why: "verify_jwt = false means anyone on the internet can call this function. That is right only for webhooks that check a signature themselves.", fix: "If only signed-in users call it, remove verify_jwt = false and check the user inside the function too: the setting alone also lets in the app's public key. For a webhook or a scheduled job, check a signature or a secret inside the function.", first: null, prompt: `My Supabase edge function "${fn}" has verify_jwt = false, so anyone can call it. First find everything that calls it and tell me who that is. If it is a webhook, make it verify the sender's signature before doing anything. If a scheduled job or another function calls it, make it refuse any request without a secret only they know, and set that secret and update every caller to send it before the check goes live, or the job stops without telling you. If visitors who aren't signed in must reach it (sign-up, password reset, a contact form, an unsubscribe link), don't ask for a sign-in: limit how often it can be called, check every input, and let it do only that one thing. Otherwise remove that setting and make the function check the signed-in user and what they are allowed to do. Show me what you changed.` });
       }
@@ -1490,6 +1751,41 @@ function scanPass(input, opts, doPass) {
   }
 
   // Firebase/Google keys in browser code that may now call Gemini.
+  // Secrets the build settings copy into the website: is the name used in code the browser really loads?
+  for (const { config, code: configCode } of buildConfigs) {
+    if (over()) break;
+    const built = builtInSecrets(config, configCode);
+    if (!built.length) continue;
+    const loaded = browserCode(config);
+    // One key is often copied under two names: say it once, under a name the browser's code uses if there is one.
+    const usedAs = (b) => b.as && [...loaded.values()].some((t) => nameIn(b.as).test(t));
+    const once = new Map();
+    for (const b of built) {
+      const k = b.env ?? `${b.prefix}|${b.as}`;
+      if (!once.has(k) || (!usedAs(once.get(k)) && usedAs(b))) once.set(k, b);
+    }
+    for (const b of once.values()) {
+      const cLine = configCode.slice(0, b.index).split("\n").length;
+      let use = null, name = b.env;
+      for (const [file, text] of loaded) {
+        if (b.prefix) {
+          for (const m of text.matchAll(/\bimport\.meta\.env\.([A-Z0-9_]{3,80})\b/g)) if (m[1].startsWith(b.prefix) && isSentSecret(m[1])) { use = { file, at: m.index, text }; name = m[1]; break; }
+        } else {
+          const at = text.search(nameIn(b.as));
+          if (at >= 0) use = { file, at, text };
+        }
+        if (use) break;
+      }
+      if (b.prefix && !use) continue;
+      const setting = b.prefix ? "envPrefix" : /next\.config/.test(config) ? "env" : "define";
+      const spot = use && `${use.file}:${use.text.slice(0, use.at).split("\n").length}`;
+      const everything = !b.prefix && !b.env;
+      const sure = everything || SENT_SECRET.test(name) || (use && /\bapiKey\s*[:=]|GoogleGenAI|GoogleGenerativeAI|\bopenai\b|\banthropic\b/i.test(use.text));
+      const what = everything ? "every setting on the build machine" : name;
+      const severity = everything ? (use ? "critical" : "high") : use && sure ? "critical" : "medium";
+      add({ id: `scan:key-in-build:${config}:${b.prefix ?? b.as}`, severity, where: `${config}:${cLine}`, title: everything ? "The build settings copy every environment variable into the website" : use ? `The build settings copy ${name} into the website` : `The build settings would copy ${name} into the website`, why: `The "${setting}" setting in ${config} puts the value of ${what} into the code visitors download, though its name doesn't say so. ${use ? `${spot} uses it, so anyone who opens the app can read it.` : "Greenlit didn't find browser code that uses it. The first time some does, the value is public."}${!everything && !sure ? " If this key is made for web pages, that's fine." : ""}`, fix: `Take it out of "${setting}" and use the key only in a server function that sends back the result.`, first: use && sure ? "Treat it as leaked if the app has ever been deployed this way: make a new key for your backend, then revoke this one straight away. What uses it stops until the change below is published." : null, prompt: `${config} line ${cLine} uses "${setting}" to copy ${what} into the frontend build${use ? `, and ${spot} uses it` : ""}. Anyone who opens the app can read what is built in that way. Don't show me any value.${!everything && !sure ? " Check first whether this key is made for use in web pages; if it is, tell me and change nothing." : ""} Remove it from "${setting}".${everything ? " If the frontend needs a few harmless settings, name each one instead." : ""} Move every frontend use of the key into a server function that checks the user is signed in (or, if visitors need it without signing in, limits how often it can be called), uses the key itself and sends back only the result. Then build the app and confirm that the key's name and value appear nowhere in the output folder, without printing the value. List the files you changed.` });
+    }
+  }
   if (keyFiles.length) {
     const k = keyFiles.find((x) => x.client) ?? keyFiles[0];
     add({ id: `scan:google-key:${k.name}`, severity: project.gemini && k.client ? "high" : "low", where: `${k.name}:${k.line}`, title: project.gemini && k.client ? "A Google API key in browser code, in a project that uses Gemini" : "A Google API key is in the code: make sure it can't call Gemini", why: "Google API keys (AIza…) used to be safe to publish, for Firebase or Maps. Since Gemini, the same key can call the Gemini API if the Generative Language API is switched on in its project, and run up your bill. Truffle Security found 2,863 live keys like this.", fix: "Restrict the key to the APIs and websites it needs, and keep Gemini calls on a server with its own key. If it is your Firebase key, keep the Identity Toolkit API and the Token Service API allowed, or sign-in stops.", first: null, prompt: `My code has a Google API key (AIza…) at ${k.name}:${k.line}. Don't show me the value. Tell me how to check in Google Cloud whether this key can call the Generative Language (Gemini) API, how to restrict it to only the APIs and websites it needs (if it is my Firebase key, the Identity Toolkit API and Token Service API must stay allowed, or sign-in stops, and I should test signing in afterwards), and, if the app calls Gemini, move those calls into a server route with a separate key kept in a server-side secret.` });
@@ -1578,13 +1874,8 @@ function scanPass(input, opts, doPass) {
             break;
           }
         }
-        for (const m of text.matchAll(/\beyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{8,}/g)) {
-          let role = "";
-          try {
-            role = JSON.parse(fromBase64url(m[1])).role;
-          } catch {}
-          if (role !== "service_role") continue;
-          add({ id: `scan:service-role-in-bundle:${out}`, severity: "critical", where: `${name}:${lineAt(m.index)}`, title: "The Supabase service_role key is in the built app that ships to visitors", why: "The service_role key skips every Row Level Security rule. It's in the deployed JavaScript, so anyone can read, change or delete everything in the database.", fix: "Use the publishable (anon) key in the browser and move admin work into an edge function that checks who's calling.", first: SERVICE_ROLE_STEPS, prompt: `My built app in ${out}/ contains my Supabase service_role key. Don't show me the value. Find what puts it into the browser build, replace it with the publishable key, move anything that needs admin rights into an edge function that checks the signed-in user, rebuild, and confirm the key no longer appears in ${out}/.` });
+        for (const m of supabaseSecrets(text)) {
+          add({ id: `scan:service-role-in-bundle:${out}`, severity: "critical", where: `${name}:${lineAt(m.index)}`, title: `The Supabase ${m.what} is in the built app that ships to visitors`, why: `The ${m.what} skips every Row Level Security rule. It's in the deployed JavaScript, so anyone can read, change or delete everything in the database.`, fix: "Use the publishable (anon) key in the browser and move admin work into an edge function that checks who's calling.", first: SERVICE_ROLE_STEPS, prompt: `My built app in ${out}/ contains my Supabase ${m.what}. Don't show me the value. Find what puts it into the browser build, replace it with the publishable key, move anything that needs admin rights into an edge function that checks the signed-in user, rebuild, and confirm the key no longer appears in ${out}/.` });
           break;
         }
       }

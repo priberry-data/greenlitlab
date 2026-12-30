@@ -167,6 +167,12 @@ export function readFolder(dir = ".") {
   } catch {
     tracked = undefined;
   }
+  // The page a Vite app starts from, next to its settings: it names the first script the browser loads.
+  for (const name of [...files.keys()]) {
+    if (!/(^|\/)vite\.config\.[cm]?[jt]s$/.test(name)) continue;
+    const html = path.posix.join(path.posix.dirname(name), "index.html"), full = path.join(root, ...html.split("/"));
+    if (files.get(html) == null && isFile(full) && fs.statSync(full).size <= BIG) files.set(html, LAZY);
+  }
   // The root files whose presence (not content) the scan asks about. package.json is read in full whatever its size.
   if (files.get("package.json") == null && isFile(path.join(root, "package.json"))) files.set("package.json", LAZY);
   for (const p of ["next.config.js", "next.config.mjs", "next.config.ts", "vite.config.ts", "vite.config.js", "vite.config.mjs", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"])
