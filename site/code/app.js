@@ -1,5 +1,6 @@
 // The page: takes the ZIP or folder, hands it to the worker, shows the report. Everything from the project is put on
 // the page as text, never as HTML.
+import { changeLine, compare, projectName } from "/code/compare.js?v=fd280c1d38";
 const $ = (id) => document.getElementById(id);
 const drop = $("drop"), status = $("status"), report = $("report"), buttons = [$("pick-zip"), $("pick-folder")];
 const SKIP = new Set(["node_modules", ".git", "__MACOSX"]), MAX_FILES = 60000;
@@ -91,7 +92,9 @@ function check(what, name) {
   say(`Checking ${name}…`);
   report.hidden = true;
   report.replaceChildren();
+  if (current?.ready) before = current;
   current = null;
+  checking = name;
   early = undefined;
   clearTimeout(timer);
   job++;
@@ -134,6 +137,21 @@ function copyButton(text, label) {
   };
   return b;
 }
+// The browser's own print window saves a PDF. The fix prompts stay out: they are for the builder, not the client.
+function pdfButton() {
+  const name = el("input", { type: "text", maxLength: 80, placeholder: "Acme booking app", autocomplete: "off" });
+  const b = el("button", { type: "button", textContent: "Save as PDF" });
+  b.onclick = () => {
+    const shut = [...report.querySelectorAll(".rest details, .roles > details")].filter((d) => !d.open), title = document.title, day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const top = el("div", { class: "print-top" }, el("h1", { textContent: name.value.trim() || "Security check" }), el("p", { textContent: `Checked on ${day} with Launch Blockers and Rolelock, at greenlit.priberry.com/code. It read the code, not the live app.` }));
+    for (const d of shut) d.open = true;
+    report.prepend(top);
+    document.title = `${name.value.trim() || "Security check"}, ${day}`;
+    addEventListener("afterprint", () => { top.remove(); for (const d of shut) d.open = false; document.title = title; }, { once: true });
+    print();
+  };
+  return el("div", { class: "pdf" }, el("label", {}, "Name on the PDF (optional)", name), b);
+}
 const LEVEL = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const DONE = (roles) => roles && roles.verdict !== "NOT CHECKED";
@@ -158,8 +176,8 @@ function titleOf(r, roles) {
 }
 const leftOut = (r, roles) => r.notChecked.filter((x) => !(DONE(roles) && x.pattern === "raise-own-role"));
 // The result as plain text, to hand to a teammate or a client.
-function asText(r, roles) {
-  const out = [titleOf(r, roles), `Checked ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} with Launch Blockers${roles ? " and Rolelock" : ""} (greenlit.priberry.com/code), ${r.files.toLocaleString("en")} files read.`];
+function asText(r, roles, change) {
+  const out = [titleOf(r, roles), `Checked ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} with Launch Blockers${roles ? " and Rolelock" : ""} (greenlit.priberry.com/code), ${r.files.toLocaleString("en")} files read.`, ...(change ? [changeLine(change)] : [])];
   blockers(r, roles).forEach((f, i) => out.push("", `${i + 1}. ${f.title}`, `   ${LEVEL[f.severity] ?? ""} · ${f.where}`, ...(f.first ? [`   Do this first: ${f.first}`] : []), `   ${f.why}`, `   Fix prompt: ${f.prompt}`));
   if (r.other.length) out.push("", "Worth a look, doesn't block:", ...r.other.map((f) => `- ${f.title}${f.where ? ` (${f.where})` : ""}`));
   if (roles) {
@@ -187,14 +205,14 @@ const list = (name, items) => (items.length ? el("details", {}, el("summary", { 
 const line = (what, where, how) => el("li", {}, el("b", { textContent: what }), ` ${[where, how].filter(Boolean).join(". ")}`);
 
 // The report on screen, and the second check's answer if it came first.
-let current = null, early;
+let current = null, before = null, checking = "", early;
 const verdictClass = (r, roles) => `verdict ${blockers(r, roles).length ? "BLOCKED" : (roles === undefined || roles?.verdict === "NOT CHECKED" || roles?.findings?.length) && r.status === "CLEAR" ? "NOT" : r.status.split(" ")[0]}`;
 function show(r) {
   const rank = { critical: 0, high: 1 };
   r.blocking.sort((a, b) => (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2));
   const ran = r.status !== "NOT CHECKED";
   const parts = { head: el("div"), cards: el("div", {}, ...r.blocking.map(card)), roles: el("div", { class: "roles" }), rest: el("div", { class: "rest" }), pass: el("div") };
-  current = { r, parts, roles: ran ? early : null };
+  current = { r, parts, roles: ran ? early : null, name: projectName(checking) };
   parts.roles.setAttribute("role", "status");
   fill();
   report.replaceChildren(...Object.values(parts), ...(ran ? [el("div", { class: "cta" }, el("h2", { textContent: "Your code changes every day" }), el("p", { textContent: "Your builder can bring a hole back with the next change. Priberry Cloud will run this check on every change in your GitHub project. It opens in 2027; the waitlist is open." }), el("a", { class: "go", href: "https://priberry.com/cloud/", target: "_blank", rel: "noopener", textContent: "Join the waitlist" }))] : []));
@@ -218,7 +236,7 @@ function fill(added = false) {
     el("h2", { class: verdictClass(r, roles) }, el("span"), titleOf(r, roles)),
     r.reason ? el("p", { textContent: r.reason }) : null,
     ran && !n ? el("p", { textContent: `${roles?.findings?.length ? "Nothing else we look for" : "None of the leaks we look for"} showed up in the ${r.files.toLocaleString("en")} files read. That isn't a promise that the app is safe: what wasn't checked is listed below.` }) : null,
-    n > 1 ? el("p", { textContent: "Worst first. Paste one prompt at a time into your builder, then check again." }) : null,
+    n > 1 ? el("p", { class: "how", textContent: "Worst first. Paste one prompt at a time into your builder, then check again." }) : null,
   ].filter(Boolean));
   parts.roles.replaceChildren(...(roles === null ? [] : [
     el("h3", { textContent: "Can users give themselves more rights?" }),
@@ -235,9 +253,12 @@ function fill(added = false) {
     list("What wasn't checked", [...leftOut(r, roles).map((x) => el("li", {}, el("b", { textContent: `${x.what}: ` }), x.how)), ...(roles?.unseen ?? []).map((t) => el("li", { textContent: t }))]),
   ].filter(Boolean));
   if (!ran || roles === undefined) return;
-  const text = asText(r, roles);
-  parts.pass.replaceChildren(el("div", { class: "fix pass-on" }, el("h3", { textContent: "Pass it on" }), el("p", { textContent: n ? "Copy the whole report for a teammate or client. It says where the holes are, so send it only to people who work on the app." : "Copy the whole report for a teammate or client." }),
-    el("details", {}, el("summary", { textContent: "See the report as text" }), el("pre", { textContent: text })), copyButton(text, "Copy the report")));
+  current.ready = true;
+  const change = compare(before, current);
+  if (change) parts.head.append(el("p", { class: "change", textContent: changeLine(change) }));
+  const text = asText(r, roles, change);
+  parts.pass.replaceChildren(el("div", { class: "fix pass-on" }, el("h3", { textContent: "Pass it on" }), el("p", { textContent: n ? "Copy the report, or save it as a PDF for a client. It says where the holes are, so send it only to people who work on the app." : "Copy the report, or save it as a PDF for a client." }),
+    el("details", {}, el("summary", { textContent: "See the report as text" }), el("pre", { textContent: text })), copyButton(text, "Copy the report"), pdfButton()));
 }
 
 $("pick-zip").onclick = () => $("zip").click();

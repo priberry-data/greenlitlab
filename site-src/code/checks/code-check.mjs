@@ -8,6 +8,7 @@ import os from "node:os";
 import nodePath from "node:path";
 import { app, wrapped, zip } from "./sample.mjs";
 import { hash, SITE } from "../stamp.mjs";
+import { changeLine, compare, projectName } from "../../../site/code/compare.js";
 import * as E from "./.engine.mjs";
 import { execFileSync } from "node:child_process";
 import { check } from "../node_modules/launch-blockers/src/check.mjs";
@@ -129,6 +130,22 @@ test("the stand-ins do what Node does", () => {
   }
   for (const p of ["/a/b", "a", "/a", "a/b/c.ts", "/"]) assert.deepEqual([Q.dirname(p), Q.basename(p)], [P.dirname(p), P.basename(p)], p);
 });
+test("a second check says what changed, and never counts an unread part as gone", () => {
+  const f = (title, where) => ({ title, where }), c = (blocking, roles = null, status = "BLOCKED", name = "app") => ({ name, r: { blocking, status }, roles });
+  const say = (a, b) => { const x = compare(a, b); return x && [x.gone, x.still, x.added, x.partly]; };
+  assert.deepEqual(say(c([f("A", "x.ts:3"), f("B", "y.ts:1")]), c([f("A", "x.ts:9"), f("C", "z.ts:1")])), [1, 1, 1, false], "a moved line is the same hole");
+  assert.deepEqual(say(c([f("A", "x.ts:3"), f("A", "x.ts:8")]), c([f("A", "x.ts:3")])), [1, 1, 0, false], "two in one file");
+  const roles = (verdict, ...findings) => ({ verdict, findings });
+  assert.deepEqual(say(c([], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOTHING FOUND"), "CLEAR")), [1, 0, 0, false]);
+  assert.equal(say(c([], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOT CHECKED"), "CLEAR")), null, "unread is not gone");
+  assert.equal(say(c([], roles("FINDINGS", f("R", "a.sql:1"))), c([], null, "CLEAR")), null, "a missing database folder is not gone either");
+  assert.deepEqual(say(c([f("A", "x")], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOT CHECKED"), "CLEAR")), [1, 0, 0, true]);
+  assert.equal(say(c([f("A", "x")]), c([], null, "NOT CHECKED")), null);
+  assert.equal(say(c([f("A", "x")]), c([], null, "CLEAR", "other")), null, "another project");
+  assert.equal(say(null, c([f("A", "x")])), null);
+  assert.equal(new Set(["My-App-main.zip", "my-app (2).zip", "my-app-main (1).zip", "my-app"].map(projectName)).size, 1);
+  assert.match(changeLine({ gone: 2, still: 1, added: 0, partly: false }), /2 no longer found, 1 still there, 0 new\.$/);
+});
 test("the built page file is current and has no way to call out", () => {
   const js = fs.readFileSync(new URL("../../../site/code/worker.js", import.meta.url), "utf8");
   assert.doesNotMatch(js, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\s*\(/);
@@ -142,6 +159,7 @@ test("the page asks for exactly the files that were built, and names the release
   const html = fs.readFileSync(new URL("index.html", SITE), "utf8"), app = fs.readFileSync(new URL("app.js", SITE), "utf8");
   assert.ok(app.includes(`"/code/worker.js?v=${hash("worker.js")}"`));
   assert.ok(app.includes(`"/code/roles.js?v=${hash("roles.js")}"`));
+  assert.ok(app.includes(`"/code/compare.js?v=${hash("compare.js")}"`));
   assert.ok(html.includes(`"/code/app.js?v=${hash("app.js")}"`));
   assert.ok(html.includes(`"/code/code.css?v=${hash("code.css")}"`));
   const { version } = JSON.parse(fs.readFileSync(new URL("../node_modules/launch-blockers/package.json", import.meta.url), "utf8"));
