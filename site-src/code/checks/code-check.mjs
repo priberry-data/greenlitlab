@@ -29,7 +29,8 @@ function onDisk(files) {
   }
 }
 test("the page says what the command says", () => {
-  const page = JSON.parse(JSON.stringify(E.run(list(app)))), command = onDisk(app);
+  const { paths, ...page } = JSON.parse(JSON.stringify(E.run(list(app)))), command = onDisk(app);
+  assert.equal(paths.length, page.files); // only the page needs the names, to compare two checks
   assert.equal(page.status, "BLOCKED");
   assert.ok(page.blocking.length >= 4);
   assert.match(page.notChecked.find((n) => /\.env/.test(n.what)).how, /Download ZIP/);
@@ -131,20 +132,37 @@ test("the stand-ins do what Node does", () => {
   for (const p of ["/a/b", "a", "/a", "a/b/c.ts", "/"]) assert.deepEqual([Q.dirname(p), Q.basename(p)], [P.dirname(p), P.basename(p)], p);
 });
 test("a second check says what changed, and never counts an unread part as gone", () => {
-  const f = (title, where) => ({ title, where }), c = (blocking, roles = null, status = "BLOCKED", name = "app") => ({ name, r: { blocking, status }, roles });
-  const say = (a, b) => { const x = compare(a, b); return x && [x.gone, x.still, x.added, x.partly]; };
-  assert.deepEqual(say(c([f("A", "x.ts:3"), f("B", "y.ts:1")]), c([f("A", "x.ts:9"), f("C", "z.ts:1")])), [1, 1, 1, false], "a moved line is the same hole");
-  assert.deepEqual(say(c([f("A", "x.ts:3"), f("A", "x.ts:8")]), c([f("A", "x.ts:3")])), [1, 1, 0, false], "two in one file");
+  const f = (title, where) => ({ title, where }), all = ["x.ts", "y.ts", "z.ts", "a.sql", ".env"];
+  const c = (blocking, roles = null, more = {}) => ({ name: "app", label: "app.zip at 13:05", roles, ...more, r: { blocking, status: blocking.length ? "BLOCKED" : "CLEAR", paths: all, notChecked: [{ what: "live" }], other: [], ignored: [], ...more.r } });
+  const say = (a, b) => { const x = compare(a, b); return x && [x.gone, x.still, x.added, x.unsure, x.partly]; };
+  assert.deepEqual(say(c([f("A", "x.ts:3"), f("B", "y.ts:1")]), c([f("A", "x.ts:9"), f("C", "z.ts:1")])), [1, 1, 1, 0, false], "a moved line is the same hole");
+  assert.deepEqual(say(c([f("A", "x.ts:3"), f("A", "x.ts:8")]), c([f("A", "x.ts:3")])), [1, 1, 0, 0, false], "two in one file");
   const roles = (verdict, ...findings) => ({ verdict, findings });
-  assert.deepEqual(say(c([], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOTHING FOUND"), "CLEAR")), [1, 0, 0, false]);
-  assert.equal(say(c([], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOT CHECKED"), "CLEAR")), null, "unread is not gone");
-  assert.equal(say(c([], roles("FINDINGS", f("R", "a.sql:1"))), c([], null, "CLEAR")), null, "a missing database folder is not gone either");
-  assert.deepEqual(say(c([f("A", "x")], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOT CHECKED"), "CLEAR")), [1, 0, 0, true]);
-  assert.equal(say(c([f("A", "x")]), c([], null, "NOT CHECKED")), null);
-  assert.equal(say(c([f("A", "x")]), c([], null, "CLEAR", "other")), null, "another project");
-  assert.equal(say(null, c([f("A", "x")])), null);
+  assert.deepEqual(say(c([], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOTHING FOUND"))), [1, 0, 0, 0, false]);
+  assert.equal(say(c([], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOT CHECKED"))), null, "unread is not gone");
+  assert.equal(say(c([], roles("FINDINGS", f("R", "a.sql:1"))), c([], null)), null, "a missing database folder is not gone either");
+  assert.deepEqual(say(c([f("T", "a.sql:1")]), c([], null, { r: { paths: ["x.ts"] } })), [0, 0, 0, 1, false], "a file left out of the second upload is not fixed");
+  assert.deepEqual(say(c([f("Env", ".env")]), c([], null, { r: { notChecked: [{ what: "live" }, { what: "Whether a .env file is committed" }] } })), [0, 0, 0, 1, false], "a check that didn't run this time proves nothing");
+  assert.deepEqual(say(c([f("A", "x.ts:3")]), c([], null, { r: { ignored: [{ title: "A", where: "x.ts:3", reason: "ok" }] } })), [0, 1, 0, 0, false], "ignored is not fixed");
+  assert.deepEqual(say(c([f("A", "x.ts:3")]), c([], null, { r: { other: [f("A", "x.ts:3")] } })), [0, 1, 0, 0, false], "no longer blocking is still there");
+  assert.deepEqual(say(c([f("A", "somewhere")]), c([])), [0, 0, 0, 1, false], "no file named");
+  assert.deepEqual(say(c([f("A", "x.ts")], roles("FINDINGS", f("R", "a.sql:1"))), c([], roles("NOT CHECKED"))), [1, 0, 0, 0, true]);
+  assert.equal(say(c([f("A", "x.ts")]), c([], null, { r: { status: "NOT CHECKED" } })), null);
+  assert.equal(say(c([f("A", "x.ts")]), c([], null, { name: "other" })), null, "another project");
+  assert.equal(say(null, c([f("A", "x.ts")])), null);
   assert.equal(new Set(["My-App-main.zip", "my-app (2).zip", "my-app-main (1).zip", "my-app"].map(projectName)).size, 1);
-  assert.match(changeLine({ gone: 2, still: 1, added: 0, partly: false }), /2 no longer found, 1 still there, 0 new\.$/);
+  assert.match(changeLine(compare(c([f("A", "x.ts"), f("T", "gone.sql")]), c([]))), /^Since your check of app\.zip at 13:05: 1 no longer found, 0 still there, 0 new\. 1 couldn't be compared/);
+});
+test("the real check: leaving the database folder out is not a fix, and the paths match the findings", () => {
+  const list = (o) => Object.entries(o).map(([path, t]) => ({ path, size: t.length, read: () => new TextEncoder().encode(t) }));
+  const sql = "create table public.patients (id uuid primary key, name text);", key = { "shop/package.json": "{}", "shop/src/a.ts": "export {}" };
+  const at = (o) => ({ name: "shop", label: "shop.zip at 13:05", roles: null, r: E.run(list(o)) });
+  const one = at({ ...key, "shop/supabase/migrations/1_init.sql": sql }), n = one.r.blocking.length;
+  assert.ok(n > 0);
+  for (const f of one.r.blocking) assert.ok(one.r.paths.some((p) => f.where.startsWith(p)), f.where);
+  const left = compare(one, at(key)), fixed = compare(one, at({ ...key, "shop/supabase/migrations/1_init.sql": sql, "shop/supabase/migrations/2_fix.sql": "alter table public.patients enable row level security;" }));
+  assert.deepEqual([left.gone, left.unsure], [0, n]);
+  assert.deepEqual([fixed.gone, fixed.unsure], [n, 0]);
 });
 test("the built page file is current and has no way to call out", () => {
   const js = fs.readFileSync(new URL("../../../site/code/worker.js", import.meta.url), "utf8");

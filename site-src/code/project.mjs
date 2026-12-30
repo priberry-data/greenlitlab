@@ -13,7 +13,7 @@ export function run(list, { github = false } = {}) {
     const { dir, ...r } = check(ROOT);
     // The command says "this isn't a git repository"; here the page simply can't see.
     if (!github) r.notChecked = r.notChecked.map((n) => (/\.env file is committed/.test(n.what) ? { ...n, how: "A dropped folder doesn't show which files are on GitHub. Drop the ZIP that GitHub makes (Code, then Download ZIP) to check this too." } : n));
-    return r;
+    return { ...r, paths: files.map((f) => f.path) };
   } finally {
     disk.set([]); // the code isn't kept
   }

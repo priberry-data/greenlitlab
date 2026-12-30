@@ -1,6 +1,6 @@
 // The page: takes the ZIP or folder, hands it to the worker, shows the report. Everything from the project is put on
 // the page as text, never as HTML.
-import { changeLine, compare, projectName } from "/code/compare.js?v=fd280c1d38";
+import { changeLine, compare, projectName } from "/code/compare.js?v=9fa4129948";
 const $ = (id) => document.getElementById(id);
 const drop = $("drop"), status = $("status"), report = $("report"), buttons = [$("pick-zip"), $("pick-folder")];
 const SKIP = new Set(["node_modules", ".git", "__MACOSX"]), MAX_FILES = 60000;
@@ -61,7 +61,7 @@ async function fromHandle(handle) {
 // with the page, so everything works with the internet off. The first report never waits for the second.
 let worker = start(), helper = startRoles(), job = 0, timer = 0;
 function start() {
-  const w = new Worker("/code/worker.js?v=efc495e70f", { type: "module" });
+  const w = new Worker("/code/worker.js?v=f9f05fffc2", { type: "module" });
   w.onmessage = ({ data }) => data.id === job && finish(data);
   w.onerror = () => {
     w.terminate();
@@ -137,20 +137,30 @@ function copyButton(text, label) {
   };
   return b;
 }
-// The browser's own print window saves a PDF. The fix prompts stay out: they are for the builder, not the client.
+// The browser's own print window saves a PDF; Ctrl+P gives the same page. The fix prompts stay out: they are for the
+// builder, not the client.
+const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+let printed = null;
+addEventListener("beforeprint", () => {
+  if (!current?.ready || printed) return;
+  const name = report.querySelector(".pdf input")?.value.trim() || "Security check", shut = [...report.querySelectorAll(".rest details, .roles > details")].filter((d) => !d.open);
+  printed = { shut, title: document.title };
+  report.querySelector(".print-top h1").textContent = name;
+  document.title = `${name}, ${today()}`;
+  for (const d of shut) d.open = true;
+});
+addEventListener("afterprint", () => {
+  if (!printed) return;
+  for (const d of printed.shut) d.open = false;
+  document.title = printed.title;
+  printed = null;
+});
+const ranWith = (roles) => `Launch Blockers${roles && !roles.stopped ? " and Rolelock" : ""}`;
+const printTop = (roles) => [el("h1"), el("p", { textContent: `Checked on ${today()} with ${ranWith(roles)}, at greenlit.priberry.com/code. It read the code, not the live app.` })];
 function pdfButton() {
-  const name = el("input", { type: "text", maxLength: 80, placeholder: "Acme booking app", autocomplete: "off" });
   const b = el("button", { type: "button", textContent: "Save as PDF" });
-  b.onclick = () => {
-    const shut = [...report.querySelectorAll(".rest details, .roles > details")].filter((d) => !d.open), title = document.title, day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-    const top = el("div", { class: "print-top" }, el("h1", { textContent: name.value.trim() || "Security check" }), el("p", { textContent: `Checked on ${day} with Launch Blockers and Rolelock, at greenlit.priberry.com/code. It read the code, not the live app.` }));
-    for (const d of shut) d.open = true;
-    report.prepend(top);
-    document.title = `${name.value.trim() || "Security check"}, ${day}`;
-    addEventListener("afterprint", () => { top.remove(); for (const d of shut) d.open = false; document.title = title; }, { once: true });
-    print();
-  };
-  return el("div", { class: "pdf" }, el("label", {}, "Name on the PDF (optional)", name), b);
+  b.onclick = () => print();
+  return el("div", { class: "pdf" }, el("label", {}, "Name on the PDF (optional)", el("input", { type: "text", maxLength: 80, placeholder: "Acme booking app", autocomplete: "off" })), b);
 }
 const LEVEL = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -177,7 +187,7 @@ function titleOf(r, roles) {
 const leftOut = (r, roles) => r.notChecked.filter((x) => !(DONE(roles) && x.pattern === "raise-own-role"));
 // The result as plain text, to hand to a teammate or a client.
 function asText(r, roles, change) {
-  const out = [titleOf(r, roles), `Checked ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} with Launch Blockers${roles ? " and Rolelock" : ""} (greenlit.priberry.com/code), ${r.files.toLocaleString("en")} files read.`, ...(change ? [changeLine(change)] : [])];
+  const out = [titleOf(r, roles), `Checked ${today()} with ${ranWith(roles)} (greenlit.priberry.com/code), ${r.files.toLocaleString("en")} files read.`, ...(change ? [changeLine(change)] : [])];
   blockers(r, roles).forEach((f, i) => out.push("", `${i + 1}. ${f.title}`, `   ${LEVEL[f.severity] ?? ""} · ${f.where}`, ...(f.first ? [`   Do this first: ${f.first}`] : []), `   ${f.why}`, `   Fix prompt: ${f.prompt}`));
   if (r.other.length) out.push("", "Worth a look, doesn't block:", ...r.other.map((f) => `- ${f.title}${f.where ? ` (${f.where})` : ""}`));
   if (roles) {
@@ -211,8 +221,8 @@ function show(r) {
   const rank = { critical: 0, high: 1 };
   r.blocking.sort((a, b) => (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2));
   const ran = r.status !== "NOT CHECKED";
-  const parts = { head: el("div"), cards: el("div", {}, ...r.blocking.map(card)), roles: el("div", { class: "roles" }), rest: el("div", { class: "rest" }), pass: el("div") };
-  current = { r, parts, roles: ran ? early : null, name: projectName(checking) };
+  const parts = { top: el("div", { class: "print-top" }), head: el("div"), cards: el("div", {}, ...r.blocking.map(card)), roles: el("div", { class: "roles" }), rest: el("div", { class: "rest" }), pass: el("div") };
+  current = { r, parts, roles: ran ? early : null, name: projectName(checking), label: `${checking} at ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` };
   parts.roles.setAttribute("role", "status");
   fill();
   report.replaceChildren(...Object.values(parts), ...(ran ? [el("div", { class: "cta" }, el("h2", { textContent: "Your code changes every day" }), el("p", { textContent: "Your builder can bring a hole back with the next change. Priberry Cloud will run this check on every change in your GitHub project. It opens in 2027; the waitlist is open." }), el("a", { class: "go", href: "https://priberry.com/cloud/", target: "_blank", rel: "noopener", textContent: "Join the waitlist" }))] : []));
@@ -256,6 +266,7 @@ function fill(added = false) {
   current.ready = true;
   const change = compare(before, current);
   if (change) parts.head.append(el("p", { class: "change", textContent: changeLine(change) }));
+  parts.top.replaceChildren(...printTop(roles));
   const text = asText(r, roles, change);
   parts.pass.replaceChildren(el("div", { class: "fix pass-on" }, el("h3", { textContent: "Pass it on" }), el("p", { textContent: n ? "Copy the report, or save it as a PDF for a client. It says where the holes are, so send it only to people who work on the app." : "Copy the report, or save it as a PDF for a client." }),
     el("details", {}, el("summary", { textContent: "See the report as text" }), el("pre", { textContent: text })), copyButton(text, "Copy the report"), pdfButton()));

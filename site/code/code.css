@@ -28,7 +28,7 @@
 .pass-on { margin-top: 24px; }
 .guide .roles h3 { margin: 32px 0 6px; }
 .guide .fix .gap { font-size: 15px; color: var(--ink-2); margin: 0 0 10px; }
-.guide .change { border-left: 3px solid var(--go); padding-left: 14px; }
+.guide .change { border-left: 3px solid var(--line-2); padding-left: 14px; }
 .pdf { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 18px; display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .pdf label { flex: 1 1 220px; font-size: 15px; color: var(--ink-2); }
 .pdf input { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; font: 16px/1.3 inherit; font-family: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg); color: var(--ink); }
