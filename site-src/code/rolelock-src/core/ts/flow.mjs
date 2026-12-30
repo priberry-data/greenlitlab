@@ -168,9 +168,15 @@ export function analyzeFunction(project, fnName, files, config) {
   };
 
   // ---------- binding resolution ----------
+  const bindingKnown = new WeakMap(); // identifier -> its binding or null: scopes are complete once a module is loaded
   const bindingOf = (ident) => {
+    const known = bindingKnown.get(ident);
+    if (known !== undefined) return known;
     const mod = modOfNode.get(ident);
-    return mod ? mod.scopes.lookup(ident.name, ident) : null;
+    if (!mod) return null;
+    const b = mod.scopes.lookup(ident.name, ident);
+    bindingKnown.set(ident, b);
+    return b;
   };
 
   // Resolve an import binding to the exported value in a local module: { mod, node } or remote/unknown marker.
@@ -1220,7 +1226,7 @@ export function analyzeFunction(project, fnName, files, config) {
     if (/@supabase\/storage-js/.test(s) && name === "StorageClient") return T("sbSubCtor", { sub: "storage", spec: s });
     if (/@supabase\/(auth-js|gotrue-js)/.test(s) && (name === "GoTrueAdminApi" || name === "AuthAdminApi")) return T("sbSubCtor", { sub: "admin", spec: s });
     if (name === "*") return T("remoteNs", { spec: s });
-    if (s.includes("@supabase/server") || s.includes("supabase/server")) return name === "withSupabase" ? T("withSupabase") : T("remote", { spec: s, name });
+    if (s.includes("@supabase/server") || s.includes("supabase/server")) return name === "withSupabase" && !/\/adapters\//.test(s) ? T("withSupabase") : T("remote", { spec: s, name });
     // HTTP libraries (Hunt round 4, H4-10): a request through them is read like fetch.
     if (HTTP_LIB.test(s)) return T("httpLib", { spec: s });
     if (s.includes("jwt-decode") || s.includes("jwt_decode")) return T("jwtDecode");
@@ -1258,6 +1264,12 @@ export function analyzeFunction(project, fnName, files, config) {
     if (!nodeIds.has(node)) nodeIds.set(node, nextNodeId++);
     return nodeIds.get(node);
   };
+  const srcKeys = new WeakMap(); // source -> its key: a source is never changed after it is made
+  const srcKey = (src) => {
+    let k = srcKeys.get(src);
+    if (k === undefined) srcKeys.set(src, (k = `${src.kind}|${src.field ?? ""}|${nodeId(src.node)}|${src.pick ?? ""}`));
+    return k;
+  };
   const mergeTaint = (vals) => {
     // Sources are kept once each (same kind, field and place). Past MAX_SOURCES the read is partial: values are
     // never silently dropped.
@@ -1265,7 +1277,7 @@ export function analyzeFunction(project, fnName, files, config) {
     const seenSrc = new Set();
     const add = (list) => {
       for (const src of list) {
-        const k = `${src.kind}|${src.field ?? ""}|${nodeId(src.node)}|${src.pick ?? ""}`;
+        const k = srcKey(src);
         if (seenSrc.has(k)) continue;
         seenSrc.add(k);
         if (sources.length >= MAX_SOURCES) {
@@ -1356,7 +1368,7 @@ export function analyzeFunction(project, fnName, files, config) {
       case "user":
         if (name === "user") return [o];
         // (added for Check C) user_metadata is set by the user themselves, so it is a request value, never identity.
-        if (name === "user_metadata" || name === "raw_user_meta_data") return [T("taint", { sources: [taintSrc("user-metadata", null, node)] })];
+        if (name === "user_metadata" || name === "userMetadata" || name === "raw_user_meta_data") return [T("taint", { sources: [taintSrc("user-metadata", null, node)] })];
         return [T("userField", { identity: o.identity, field: name })];
       case "param":
         // (added for Check C) a field of a parameter we couldn't follow is still that parameter.
@@ -1370,6 +1382,9 @@ export function analyzeFunction(project, fnName, files, config) {
         return o.synth ? [UNKNOWN] : [methodOf(o, name)];
       case "env":
         return typeof o.name === "string" && o.name !== "?" ? [methodOf(o, name)] : [UNKNOWN];
+      case "keyMap":
+        // JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS"))["default"]: whichever key is picked, it is one of that kind.
+        return [T("env", { name: o.name })];
       case "userField":
         // (added for Check C) app_metadata is written only with the secret key: user.app_metadata.role stays identity.
         if (o.field === "app_metadata") return [T("userField", { identity: o.identity, field: `app_metadata.${name}` })];
@@ -1404,7 +1419,8 @@ export function analyzeFunction(project, fnName, files, config) {
         if (name === "supabaseAdmin") return [clientValue(node ?? o.node, { kind: "wrapper", privilege: "secret", keySource: { kind: "wrapper" } })];
         if (name === "supabase") return [clientValue(node ?? o.node, { kind: "wrapper", privilege: "user", keySource: { kind: "wrapper" } })];
         if (name === "body" || name === "json" || name === "input") return [T("taint", { sources: [taintSrc("wrapper-body", null, node)] })];
-        if (name === "user" || name === "claims") return [T("user", { identity: o.identity })];
+        // (28 Dec 2026) @supabase/server 1.x names the caller userClaims (id) and jwtClaims (sub).
+        if (name === "user" || name === "claims" || name === "userClaims" || name === "jwtClaims") return [T("user", { identity: o.identity })];
         return [UNKNOWN];
       case "verifiedEvent":
         return [T("verifiedEvent", { verification: o.verification })];
@@ -2155,7 +2171,10 @@ export function analyzeFunction(project, fnName, files, config) {
         const a = args()[0] ?? [];
         const t = mergeTaint(a);
         if (a.some((v) => v.k === "decoded")) return [T("decoded")];
-        return t ? [t] : [UNKNOWN];
+        if (t) return [t];
+        // (28 Dec 2026) Supabase hands functions their new keys as JSON: SUPABASE_SECRET_KEYS and SUPABASE_PUBLISHABLE_KEYS.
+        const maps = a.filter((v) => v.k === "env" && /(SECRET|PUBLISHABLE)_KEYS$/i.test(String(v.name))).map((v) => T("keyMap", { name: v.name }));
+        return maps.length ? maps : [UNKNOWN];
       }
       case "atob": {
         const a = args()[0] ?? [];
@@ -2465,6 +2484,7 @@ export function analyzeFunction(project, fnName, files, config) {
   const KEY_PROP = /^(apikey|authorization|.*key|.*token|.*secret)$/i;
   const holdsKey = (vals, depth, level = 0, keyPos = false) => {
     for (const v of vals) {
+      if (v.k === "keyMap" && classifyEnv(v.name) === "secret") return true;
       if (v.k === "env" && (classifyEnv(v.name) === "secret" || (keyPos && classifyEnv(v.name) === "unknown"))) return true;
       if (v.k === "lit" && literalKeyPrivilege(v.value)?.privilege === "secret") return true;
       if (v.k === "str" && level < 4 && holdsKey(v.parts, depth, level + 1, keyPos)) return true;
@@ -2621,6 +2641,28 @@ export function analyzeFunction(project, fnName, files, config) {
     return true;
   };
 
+  // Who withSupabase lets in (@supabase/server 1.x), as its weakest mode: "none", "publishable", "user" or "secret".
+  // A list lets in anyone any entry lets in, "secret:jobs" is still a secret key, and with neither auth nor the older
+  // allow the package asks for a signed-in user. Null when any possible value isn't one of those words.
+  const WEAKEST = ["none", "publishable", "user", "secret"];
+  const wrapperMode = (node) => {
+    if (node.arguments.length < 2) return null;
+    const cfg = evaluate(node.arguments[0]);
+    if (cfg.length !== 1 || cfg[0].k !== "obj" || cfg[0].spreadTaint || cfg[0].opaque) return null;
+    const plain = unwrap(cfg[0].node);
+    if (plain?.type === "ObjectExpression" && plain.properties.some((p) => p.type === "SpreadElement" || p.computed)) return null;
+    const authP = cfg[0].props.get("auth") ?? cfg[0].props.get("allow");
+    if (!authP) return "user";
+    const words = evaluate(authP.node, authP.env).flatMap((v) => (v.k === "array" ? v.parts : [v]));
+    let weakest = 3;
+    for (const v of words) {
+      const at = v.k === "lit" && typeof v.value === "string" ? WEAKEST.indexOf(v.value.replace(/^(publishable|secret):.+$/, "$1")) : -1;
+      if (at < 0) return null;
+      weakest = Math.min(weakest, at);
+    }
+    return words.length ? WEAKEST[weakest] : null;
+  };
+
   if (entryMod) {
     const handlersComplete = walkNodes(entryMod.ast.program, (node) => {
       if (!isCall(node)) return;
@@ -2637,7 +2679,10 @@ export function analyzeFunction(project, fnName, files, config) {
             fv = h ? evaluate(h.node, h.env).find((v) => v.k === "fn") : null;
           }
           if (fv) addHandler("deno", fv, node);
-          else if (fnArg && evaluate(fnArg).some((v) => v.k === "appFetch")) {
+          // Deno.serve(withSupabase({ auth }, handler)): the wrapper's own call registers the handler.
+          else if (fnArg && isCall(unwrap(fnArg)) && evaluate(unwrap(unwrap(fnArg).callee)).some((v) => v.k === "withSupabase")) {
+            /* read below, at the withSupabase call */
+          } else if (fnArg && evaluate(fnArg).some((v) => v.k === "appFetch")) {
             /* app.fetch: handlers registered through the app */
           } else if (!(fnArg && isMember(unwrap(fnArg)) && propName(unwrap(fnArg)) === "fetch")) partial("handler-unrecognised", node);
           return;
@@ -2649,11 +2694,7 @@ export function analyzeFunction(project, fnName, files, config) {
           return;
         }
         if (cv.k === "withSupabase") {
-          const opts = node.arguments.length > 1 ? evaluate(node.arguments[0]).find((v) => v.k === "obj") : null;
-          const authP = opts?.props.get("auth");
-          // (changed for Check C) the auth mode counts only when every possible value is the same literal.
-          const modeVals = authP ? evaluate(authP.node, authP.env) : [];
-          const authMode = modeVals.length && modeVals.every((v) => v.k === "lit" && typeof v.value === "string" && v.value === modeVals[0].value) ? modeVals[0].value : null;
+          const authMode = wrapperMode(node);
           const fv = evaluate(node.arguments[node.arguments.length - 1]).find((v) => v.k === "fn");
           const identity = authMode === "user" ? identityFor(node, { kind: "wrapper-user", fromAuthHeader: true, argUnknown: false, client: null }) : null;
           if (identity) identity.failsClosed = true;
@@ -2698,11 +2739,55 @@ export function analyzeFunction(project, fnName, files, config) {
     return { root: cur ? unwrap(cur) : null, steps };
   };
 
+  // Which plain calls of a module may reach a helper. Asking every call again for every helper took most of the time in
+  // a long function, so a call whose callee has a cached value is filed under the helpers in it. A callee with no
+  // cached value (a cycle) is read again each time, in the order of the code, as if there were no index. A handler that
+  // registers empties the value cache, and the index with it.
+  const siteIndexes = new Map(); // mod -> { cache, byFn: Map<fnNode, positions>, open: positions, busy }
+  const reaches = (x, fnNode) => evaluate(unwrap(x.callee)).some((v) => v.k === "fn" && v.node === fnNode);
+  const plainCallsTo = (mod, plain, fnNode) => {
+    let ix = siteIndexes.get(mod);
+    if (ix?.busy) return plain.filter((x) => reaches(x, fnNode));
+    if (!ix || ix.cache !== nodeCache) siteIndexes.set(mod, (ix = { cache: nodeCache, byFn: new Map(), open: plain.map((_, i) => i), busy: false }));
+    const hits = [...(ix.byFn.get(fnNode) ?? [])];
+    const open = ix.open;
+    const stillOpen = [];
+    ix.busy = true;
+    try {
+      for (const i of open) {
+        const hit = reaches(plain[i], fnNode);
+        if (nodeCache !== ix.cache) {
+          // A handler registered while this callee was read: the calls after it are read with the new values.
+          siteIndexes.delete(mod);
+          const before = hits.filter((j) => j < i);
+          if (hit) before.push(i);
+          for (let j = i + 1; j < plain.length; j++) if (reaches(plain[j], fnNode)) before.push(j);
+          return before.sort((a, b) => a - b).map((j) => plain[j]);
+        }
+        if (hit) hits.push(i);
+        const known = nodeCache.get(NO_ENV)?.get(unwrap(plain[i].callee));
+        if (!known) stillOpen.push(i);
+        else {
+          for (const f of new Set(known.filter((v) => v.k === "fn").map((v) => v.node))) {
+            if (!ix.byFn.has(f)) ix.byFn.set(f, []);
+            ix.byFn.get(f).push(i);
+          }
+        }
+      }
+      ix.open = stillOpen;
+    } catch (e) {
+      siteIndexes.delete(mod); // half filled: never used again
+      throw e;
+    } finally {
+      ix.busy = false;
+    }
+    return hits.sort((a, b) => a - b).map((i) => plain[i]);
+  };
   const callSitesOf = (fnNode) => {
     const sites = [];
     for (const mod of mods.values()) {
       const { plain, complete } = indexOf(mod);
-      for (const x of plain) if (evaluate(unwrap(x.callee)).some((v) => v.k === "fn" && v.node === fnNode)) sites.push(x);
+      for (const x of plainCallsTo(mod, plain, fnNode)) sites.push(x);
       if (!complete) partial("analysis-budget", mod.ast.program);
     }
     return sites;
@@ -2734,7 +2819,28 @@ export function analyzeFunction(project, fnName, files, config) {
   // call-site values too (handler -> outer(body.id) -> inner(id)), up to 3 helper levels and 40 paths.
   const MAX_ENVS = 40;
   const isHelperFn = (fnNode) => !!fnNode && !FA.handlers.some((h) => h.node === fnNode) && fnNode.params?.length > 0;
+  // The envs of a helper are kept, so values read in them are reused by every call in that helper. Fresh ones for each
+  // call read the same values again and again, and long functions ran out of their analysis budget on that. They
+  // depend on which functions are handlers, so a new handler drops them.
+  let envLists = new Map(); // fnNode -> [envs at depth 0, 1, ...]
+  let envListsFor = "";
   const envsOf = (fnNode, depth = 0) => {
+    const now = `${handlerEpoch}|${FA.handlers.length}`;
+    if (now !== envListsFor) {
+      envLists = new Map();
+      envListsFor = now;
+    }
+    const lists = envLists;
+    const kept = lists.get(fnNode)?.[depth];
+    if (kept) return kept;
+    const out = buildEnvs(fnNode, depth);
+    if (envListsFor === `${handlerEpoch}|${FA.handlers.length}` && lists === envLists) {
+      if (!lists.has(fnNode)) lists.set(fnNode, []);
+      lists.get(fnNode)[depth] = out;
+    }
+    return out;
+  };
+  const buildEnvs = (fnNode, depth) => {
     const out = [];
     for (const site of sitesOf(fnNode)) {
       const outer = enclosingFunction(site);
@@ -3636,9 +3742,16 @@ export function analyzeFunction(project, fnName, files, config) {
   }
 
   // ---------- query helpers for rules ----------
+  // Rules ask this of the same node once per request value, so the answer is kept with the cached values it was made
+  // from: values that weren't cached (a cycle, a handler registering) are read again, as before. Callers only read it.
+  const taintLists = new WeakMap(); // cached values -> sources
   FA.taintOf = (node, call = null) => {
     if (!node) return [];
-    const vals = evaluate(node, call?.env ?? null);
+    const env = call?.env ?? null;
+    const cached = () => nodeCache.get(env && env.size ? env : NO_ENV)?.get(node);
+    const kept = taintLists.get(cached());
+    if (kept) return kept;
+    const vals = evaluate(node, env);
     const out = [];
     const seen = new Set();
     for (const v of vals) {
@@ -3650,6 +3763,8 @@ export function analyzeFunction(project, fnName, files, config) {
         out.push({ kind: s.kind, field: s.field, where: s.where, ...(s.pick ? { pick: s.pick } : {}) });
       }
     }
+    const from = cached();
+    if (from) taintLists.set(from, out);
     return out;
   };
   // What kind of value is this? 'identity' (caller's id from a verified getUser), 'verified-event', 'literal', ...

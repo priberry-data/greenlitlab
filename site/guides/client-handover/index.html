@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handing an AI-built app to a client: the security check · Greenlit</title>
+<meta name="description" content="Six steps before you hand over a Lovable, Bolt, v0 or Cursor project: check the code, try it as two people, move the accounts, and what to write down for the client.">
+<link rel="canonical" href="https://greenlit.priberry.com/guides/client-handover/">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Greenlit">
+<meta property="og:title" content="Handing an AI-built app to a client: the security check">
+<meta property="og:description" content="Six steps before you hand over a Lovable, Bolt, v0 or Cursor project: check the code, try it as two people, move the accounts, and what to write down for the client.">
+<meta property="og:url" content="https://greenlit.priberry.com/guides/client-handover/">
+<meta property="og:image" content="https://greenlit.priberry.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css?v=0.4.5">
+<link rel="stylesheet" href="/guide.css?v=3">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Handing an AI-built app to a client: the security check", "description": "Six steps before you hand over a Lovable, Bolt, v0 or Cursor project: check the code, try it as two people, move the accounts, and what to write down for the client.", "url": "https://greenlit.priberry.com/guides/client-handover/", "mainEntityOfPage": "https://greenlit.priberry.com/guides/client-handover/", "image": "https://greenlit.priberry.com/og.png", "author": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "publisher": {"@type": "Organization", "name": "Priberry", "url": "https://priberry.com"}, "dateModified": "2026-12-30"}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="mark" href="/" aria-label="Greenlit home">greenl<span class="i">ı</span>t</a>
+  <nav aria-label="Sections">
+    <a href="/guides/">Guides</a>
+    <a href="/">Check your app</a>
+    <a class="gh" href="https://github.com/priberry-data/greenlitlab">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<article class="guide">
+  <p class="eyebrow">Guide · For agencies and freelancers</p>
+  <h1>Handing an AI-built app to a client: the security check</h1>
+  <p class="lede">You built it with Lovable, Bolt, v0 or Cursor, and the client is about to put real people's data in it. Here is what to check first, and a note to send with it that says plainly what you did and didn't check.</p>
+  <p class="meta">Written 30 December 2026</p>
+
+  <h2>1. Check the code</h2>
+  <p>Drop the project's ZIP or folder on the <a href="/code/">code check page</a>. It looks for leaks we keep finding in AI-built apps: tables anyone can read, secret keys in the website, server functions that work for anyone, and AI calls a stranger could run up a bill with. The code stays in your browser, so nothing of your client's is sent to us.</p>
+  <p>Each problem comes with a prompt to paste into your builder. Fix the worst first, then download the project again and drop it on the same page, without closing it. The report then says what is no longer found, what is still there and what is new.</p>
+
+  <h2>2. Check the live app</h2>
+  <p>Code and the live app can differ: rules changed in the Supabase or Firebase dashboard never show up in the files. Paste the address into <a href="/">Greenlit</a> to see what any visitor's browser gets.</p>
+
+  <h2>3. Sign in as two people</h2>
+  <p>No scanner knows who should see what in this app. You do, so try it:</p>
+  <ol>
+    <li>Make two ordinary test accounts, A and B, in two different browsers.</li>
+    <li>As A, create one of everything: a booking, an invoice, an upload.</li>
+    <li>Copy the address of A's page and open it as B. B should see nothing of A's.</li>
+    <li>Open the admin page's address as B. It should refuse.</li>
+    <li>Sign out and open both addresses again.</li>
+  </ol>
+  <p>If any of these shows something it shouldn't, the hole is real, whatever the scans say. <a href="/guides/supabase-rls/">How to check your Supabase rules</a>.</p>
+
+  <h2>4. Move the accounts, then change the keys</h2>
+  <p>The client should own whatever the app can't run without: the domain, the hosting, the database, the code's repository, and the accounts for email, payments and AI.</p>
+  <ul>
+    <li><b>Invite the client as an owner</b> of each one, and have them add their own way to pay.</li>
+    <li><b>Then change every secret key</b>, because the old ones have been on your computer and in your chats. Put the new key in, check that the feature still works, and only then delete the old one. If a key has already leaked, don't wait: <a href="/guides/leaked-api-key/">what to do about a leaked key</a>.</li>
+    <li><b>Delete your test accounts</b> and the made-up data.</li>
+    <li><b>Agree on your own access.</b> If you're staying on to look after the app, keep a login of your own, never a shared one. If you aren't, have the client remove you.</li>
+  </ul>
+
+  <h2>5. Limit the damage of a bad day</h2>
+  <ul>
+    <li><b>A backup you have opened.</b> Make one, and look inside it. Our free tool <a href="https://priberry.com/snapshot/">Snapshot</a> does this for Supabase, and checks that the copy can be restored.</li>
+    <li><b>A limit on the AI bill</b>, if the app uses AI. Some providers only send a warning and keep charging. <a href="/guides/ai-bill-spike/">Which limits really stop the spending</a>.</li>
+    <li><b>One name to call.</b> Write down who the client contacts if something looks wrong.</li>
+  </ul>
+
+  <h2>6. Write down what you checked</h2>
+  <p>On the code check page, type the app's name under the report and press <b>Save as PDF</b>. The PDF lists what was found and what wasn't checked, and leaves the fix prompts out. Send it with a short note:</p>
+  <button class="copy" type="button" data-copy-target="p1">Copy the note</button>
+  <div class="prompt" id="p1">Hi [name],
+
+[App name] is ready to hand over. Before sending it, I checked it on [date]:
+
+- The code, with an automatic check. The report is attached. [Everything it marked to fix is fixed. / Still open: ...]
+- The live app at [address], as a visitor sees it.
+- Two ordinary accounts, to see whether one can open the other's records or the admin page. [They can't.]
+
+What this doesn't cover: these checks look for common mistakes. They are not a full security audit and can't promise there are no holes. They also describe the app as it was on that day, so any change after it, by hand or by an AI builder, needs a new check.
+
+You now own these accounts: [domain, hosting, database, code, email, payments, AI]. The old secret keys have been replaced.
+The last backup is from [date] and is kept at [place].
+If something looks wrong, contact [name and number] first.
+
+[Your name]</div>
+  <p>Change every part in square brackets, and take out any line that isn't true for this app. If the app will hold health, payment or children's data, tell the client it needs a review by a person who does that for a living, and possibly a lawyer. No free scan replaces that.</p>
+
+  <section class="cta">
+    <h2>Start with the code</h2>
+    <p>Drop the project's ZIP and see what would leak. Free, no sign-up, and the code never leaves your browser.</p>
+    <a class="go" href="/code/">Check the code</a>
+    <p>Look after many client apps? <a href="https://priberry.com/cloud/">Priberry Cloud</a> will run these checks on every change, with a report for each client. It opens in 2027, and the waitlist is open.</p>
+  </section>
+
+  <section class="more">
+    <p><b>More guides</b></p>
+    <ul>
+      <li><a href="/guides/lovable-app-security/">Vibe coding security checklist: is my Lovable app safe to launch?</a></li>
+      <li><a href="/guides/supabase-rls/">How to check your Supabase RLS before launch</a></li>
+      <li><a href="/guides/ai-bill-spike/">My AI bill suddenly jumped. What now?</a></li>
+    </ul>
+  </section>
+</article>
+</main>
+
+<footer class="foot wrap">
+  <span class="mark small">greenl<span class="i">ı</span>t</span>
+  <span>Made by <a href="https://priberry.com">Priberry</a>, the crash-test lab for AI agents. Also: <a href="/blockers/">Launch Blockers</a>, the documented leaks, checked before you deploy · <a href="https://priberry.com/rolelock/">Rolelock</a>, can your users raise their own role · <a href="https://priberry.com/meterlock/">Meterlock</a>, can a stranger run up your AI bill · <a href="https://priberry.com/data-map/">Data Map</a>, what personal data does your app hold, and who can read it · <a href="https://priberry.com/package-guard/">Package Guard</a>, is that package real, and is it malware · <a href="https://priberry.com/snapshot/">Snapshot</a>, if your database vanished, could you get it back · <a href="https://crumple.priberry.com">Crumple</a>, crash-test your agent · <a href="https://tare.priberry.com">Tare</a>, what your agent wastes · <a href="https://markos.priberry.com">MarkOS</a>, an AI exec team on your own computer.</span>
+  <span><a href="/">Greenlit</a> · <a href="/blockers/">Launch Blockers</a> · <a href="/blockers/key-panic/">Key Panic</a> · <a href="https://priberry.com/research/">Research</a> · <a href="https://github.com/priberry-data/greenlitlab">GitHub</a> · <a href="https://priberry.com/privacy/">Privacy</a></span>
+</footer>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a18f85d41ea64b02bb47e6ca80b4f81c"}'></script>
+<script src="/guides/copy.js?v=2" defer></script>
+</body>
+</html>

@@ -10,7 +10,7 @@
     "@babel/parser": "8.1.2",
     "esbuild": "0.28.2",
     "libpg-query": "18.2.4",
-    "rolelock": "0.1.6",
+    "rolelock": "0.1.7",
     "smol-toml": "1.9.1"
   },
   "scripts": {

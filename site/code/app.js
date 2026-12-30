@@ -71,7 +71,7 @@ function start() {
   return w;
 }
 function startRoles() {
-  const w = new Worker("/code/roles.js?v=08968c74a9", { type: "module" });
+  const w = new Worker("/code/roles.js?v=85ba23062d", { type: "module" });
   w.onmessage = ({ data }) => data.id === job && showRoles(data.roles);
   w.onerror = stopRoles;
   return w;

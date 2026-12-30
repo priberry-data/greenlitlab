@@ -1,7 +1,7 @@
 {
   "from": "https://github.com/priberry-data/rolelock",
-  "release": "v0.1.6",
-  "commit": "aae6a27d1c050b917cda8fae12f6f5c6c948fe97",
+  "release": "v0.1.7",
+  "commit": "fba5cef2c53551076f47dbab84e8758107d3d647",
   "license": "Apache-2.0",
   "parsers": {
     "@babel/parser": "8.1.2",
@@ -27,16 +27,16 @@
     "core/sql/plpgsql.mjs": "d2a1eb38d65529df59a4935a4921264b1bb469c20b5c3f077d3bb020ed2163a8",
     "core/sql/state.mjs": "98b3621dde7df44b2274533c85a1447e031b3ef82ecc3ae868ec102a0644cdad",
     "core/sql/trust-values.mjs": "849a4c3ec427e982bacc705a96938b12014bd4e58807dbcaf7f40a8637bf938d",
-    "core/ts/flow.mjs": "2e27004550f5e742cd22a7e8b9e0d7b9b4ae93ffc3b09d7b2945565540c3a910",
-    "core/ts/modules.mjs": "8fc0d4244b5a4aaeb71e93d4749cd7644003fe964f8b5fdaa4d97aa2cd25020d",
+    "core/ts/flow.mjs": "38eedca186ae1a58a8c594f14008cd16a8b46398d3aa47e1ad480f97c5294a16",
+    "core/ts/modules.mjs": "4b131c8b8c71003d3f9880fa32f1e8997e5c62b13927d257279ff64193bbf30b",
     "core/ts/parse.mjs": "a31a84fb49450e1e74b1fc19aecb053077cdea8c456366e1143c4d45d947d0c0",
-    "core/ts/scope.mjs": "ab56d4d39bb61510d29d4d505393505d1bc9cc1de4cf7726bd665fbfd19bce4d",
+    "core/ts/scope.mjs": "19776c6b5084c14508f0284962e36b7da3efc316dbe574d4130f886e25a3ad8b",
     "core/util.mjs": "91bafaa051adeada253c4ee02de923dbdd1aa77f6f4767307f6b774277c86f95",
     "core/verdict.mjs": "e1fc231f50d5001a610034165f9f28fe694252888fe842c72209a859d7ed36aa",
-    "core/version.mjs": "7f65f70f951b5db9ffb7256e9e6c8eac6541b327c3858ee11a3e5107b85492c7",
+    "core/version.mjs": "7faea5e91f74c073f50241e9a1ceab08c4a4f1caa2e8dd28f8a05426c007acf4",
     "io/ignore.mjs": "8de3f53dec9d7f9c1874856b79d93355773f31360e340e2477d056f5b9519e88",
     "io/index.mjs": "0fd439fcaf99f88b29cd2e2337c3fa7b8529a40860ce52cb3bedc46a4911601f",
-    "io/output.mjs": "97b7a8e72efb3852c25bb48b02e61e771c4d74d745f53ede5ad005d248eb2120",
+    "io/output.mjs": "8e6248ce4debd34720b801d359b057dc351171c035af7589e7cb67e2c100e32e",
     "io/read-file.mjs": "b06aeeed18fd744037464f1f275316c650e6721cbc9bfeac246f63a8ce46c87b",
     "io/walk.mjs": "339183ac57400ca62f352a7eebf1961128999a4b7374f517ac484be6a853292e"
   }

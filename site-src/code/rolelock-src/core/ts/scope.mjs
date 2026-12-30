@@ -13,8 +13,14 @@ export function isNode(x) {
   return x && typeof x === "object" && typeof x.type === "string";
 }
 
-// Children of a Babel node, skipping positions and type annotations.
+// Children of a Babel node, skipping positions and type annotations. Kept per node: a parsed tree never changes, and
+// the analysis walks the same functions many times. Callers must not change the list. It sits on the node under a symbol
+// (much faster than a WeakMap on a big tree) and names the node it belongs to: flow.mjs makes stand-ins with
+// Object.create(node), which would otherwise inherit the original's children.
+const KIDS = Symbol("children");
 export function children(node) {
+  const known = node[KIDS];
+  if (known !== undefined && known.of === node) return known.list;
   const out = [];
   for (const k of Object.keys(node)) {
     if (SKIP_KEYS.has(k)) continue;
@@ -23,6 +29,7 @@ export function children(node) {
       for (const x of v) if (isNode(x)) out.push(x);
     } else if (isNode(v)) out.push(v);
   }
+  if (Object.isExtensible(node)) node[KIDS] = { of: node, list: out };
   return out;
 }
 
@@ -198,14 +205,19 @@ export function buildScopes(ast, { maxNodes = 300000 } = {}) {
 
 // Walk every node once (iterative). visit(node, parent) may return false to skip children.
 export function walkNodes(rootNode, visit, limit = 300000) {
-  const stack = [[rootNode, null]];
+  const nodes = [rootNode];
+  const parentOf = [null]; // the parent of the node at the same position in nodes
   let n = 0;
-  while (stack.length) {
-    const [node, parent] = stack.pop();
+  while (nodes.length) {
+    const node = nodes.pop();
+    const parent = parentOf.pop();
     if (++n > limit) return false;
     if (visit(node, parent) === false) continue;
     const kids = children(node);
-    for (let i = kids.length - 1; i >= 0; i--) stack.push([kids[i], node]);
+    for (let i = kids.length - 1; i >= 0; i--) {
+      nodes.push(kids[i]);
+      parentOf.push(node);
+    }
   }
   return true;
 }
